@@ -15,7 +15,7 @@ and operating limits. The [documentation index](README.md) separates these from
 historical evidence. Dated acceptance records retain
 their original scope and do not establish current physical-device performance.
 
-The current published release is Remote **0.3.1** / manager **0.3.2**. Version
+The current published release is Remote **0.3.2** / manager **0.3.2**. Version
 **0.3.0 is withdrawn**: its global `CODEX_CLI_PATH` adapter intercepted Codex
 Desktop's own CLI startup, caused a `policy-read` protocol failure and surfaced
 as "unable to load organization settings". The 0.3.1 source removes that adapter

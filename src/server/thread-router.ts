@@ -153,12 +153,28 @@ export function threadRouter({ requireAuth, codexBridge, workspaceSnapshots,
         profiles.push(...result.data.filter((profile) => profile.allowed));
         cursor = result.nextCursor ?? null;
       } while (cursor);
-      const result = await codexBridge.request('config/read', { cwd, includeLayers: false }) as { config: PermissionSettings };
+      const result = await codexBridge.request('config/read', { cwd, includeLayers: false }) as {
+        config: PermissionSettings & { model?: unknown; model_reasoning_effort?: unknown };
+      };
       const defaultProfile = permissionProfileId(result.config);
+      const defaults = {
+        model: boundedConfigString(result.config.model),
+        reasoningEffort: boundedConfigString(result.config.model_reasoning_effort)
+      };
       res.setHeader('Cache-Control', 'no-store');
-      res.json({ data: profiles, defaultProfile: profiles.some((profile) => profile.id === defaultProfile) ? defaultProfile : null });
+      res.json({
+        data: profiles,
+        defaultProfile: profiles.some((profile) => profile.id === defaultProfile) ? defaultProfile : null,
+        defaults
+      });
     })
   );
 
   return app;
+}
+
+function boundedConfigString(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const text = value.trim();
+  return text && text.length <= 256 ? text : null;
 }

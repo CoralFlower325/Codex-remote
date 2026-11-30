@@ -11,9 +11,12 @@ See [composer and spacing acceptance](composer-layout-acceptance.md).
 Remote keeps late native events inside their owning turn and reconciles
 subsequent native reads without duplicates, preserving message content and time
 anchors. See [native history ordering](native-history-order.md).
-Remote 0.3.1 pairs with manager 0.3.2, using manual installer upgrades.
+Remote 0.3.2 pairs with manager 0.3.2, using manual installer upgrades. New
+chats follow the model and reasoning effort active for the selected project in
+Codex Desktop unless the user chooses an override; existing chats retain their
+own settings.
 Version 0.3.0 is withdrawn because its global CLI adapter could break Codex
-Desktop organization-policy loading. Install 0.3.1 over the old app and select
+Desktop organization-policy loading. Install 0.3.1 or later over the old app and select
 the same host root.
 Updating Remote cannot change the old manager's bundled updater.
 Manager self-update is preserved on the paused 0.2.0AU development line;
@@ -461,7 +464,7 @@ current-version checks never refresh. Main-chat text survives, while unsent
 images, skills and temporary chats clear on refresh. It updates Remote, leaving
 the manager at its own version. A missing task keeps its ID and offers an explicit
 status retry without resubmitting installation. A separate update check can observe
-the host's current task. Remote 0.3.1 prefers the project-owned distribution,
+the host's current task. Remote 0.3.2 prefers the project-owned distribution,
 then official GitHub; manager 0.3.2 downloads from its independent GitHub Release.
 Metadata allows 15 seconds per source; each
 asset attempt allows 30 seconds for headers, 60 seconds without body data and

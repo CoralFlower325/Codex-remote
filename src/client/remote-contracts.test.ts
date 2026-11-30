@@ -18,6 +18,8 @@ const source: RemoteViewSource = {
   models: [],
   permissionProfiles: [],
   defaultPermissionProfile: null,
+  desktopModelDefaults: { model: null, reasoningEffort: null },
+  desktopModelDefaultsLoading: false,
   projects: [],
   showArchived: false,
   activeThreadId: null,

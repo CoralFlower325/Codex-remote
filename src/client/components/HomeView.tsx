@@ -4,6 +4,7 @@ import type { ConnectionView, DirectoryView, PermissionView } from '../remote-co
 import type { ComposerAttachment, ProjectInfo, SkillInfo } from '../types';
 import type { ComposerInput } from '../composer-drafts';
 import type { LayoutMode } from '../useResponsiveLayout';
+import type { DesktopModelDefaults } from '../new-thread-defaults';
 
 export interface HomeViewProps {
   layout: LayoutMode;
@@ -13,6 +14,13 @@ export interface HomeViewProps {
   selectedProjectId: string;
   model: string;
   effort: string;
+  inheritedModel?: string | undefined;
+  inheritedEffort?: string | undefined;
+  modelLabel?: string | undefined;
+  controlModelLabel?: string | undefined;
+  effortLabel?: string | undefined;
+  desktopModelDefaults?: DesktopModelDefaults | undefined;
+  desktopModelDefaultsLoading?: boolean | undefined;
   permissionsValue: string;
   cwdChanging: boolean;
   onPermissionsChange: (permissions: string) => Promise<void>;
@@ -34,6 +42,13 @@ export function HomeView({
   selectedProjectId,
   model,
   effort,
+  inheritedModel,
+  inheritedEffort,
+  modelLabel,
+  controlModelLabel,
+  effortLabel,
+  desktopModelDefaults,
+  desktopModelDefaultsLoading,
   permissionsValue,
   cwdChanging,
   onPermissionsChange,
@@ -61,6 +76,13 @@ export function HomeView({
           layout={layout}
           model={model}
           effort={effort}
+          inheritedModel={inheritedModel}
+          inheritedEffort={inheritedEffort}
+          modelLabel={modelLabel}
+          controlModelLabel={controlModelLabel}
+          effortLabel={effortLabel}
+          desktopModelDefaults={desktopModelDefaults}
+          desktopModelDefaultsLoading={desktopModelDefaultsLoading}
           permissions={permissionsValue}
           permissionProfiles={permissions.permissionProfiles}
           onPermissionsChange={onPermissionsChange}

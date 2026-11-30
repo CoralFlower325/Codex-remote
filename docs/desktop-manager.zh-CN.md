@@ -5,7 +5,7 @@
 
 ## 安装与打开
 
-Remote 0.3.1 配套管理器 0.3.2。从独立的[官方管理器 Release](update-downloads.md)
+Remote 0.3.2 配套管理器 0.3.2。从独立的[官方管理器 Release](update-downloads.md)
 下载 Windows 安装程序或 macOS DMG/ZIP。
 Windows 提供 x64，macOS 仅提供 Apple Silicon（arm64）。首批安装包未签名，
 可能需要按 Windows 下载信誉或 Gatekeeper 流程确认。

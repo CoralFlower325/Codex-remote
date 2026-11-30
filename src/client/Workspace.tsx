@@ -48,6 +48,14 @@ import { projectRemoteViews } from './remote-contracts';
 import { HomeView } from './components/HomeView';
 import { ThreadScreen } from './components/ThreadScreen';
 import { useResponsiveLayout } from './useResponsiveLayout';
+import {
+  EMPTY_DESKTOP_MODEL_DEFAULTS,
+  newThreadEffortLabel,
+  newThreadControlModelLabel,
+  newThreadModelLabel,
+  newThreadOverrides,
+  newThreadSelection
+} from './new-thread-defaults';
 import './styles/audit-followup.css';
 
 interface WorkspaceProps {
@@ -152,10 +160,12 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
   }, []);
 
   const activeThread = remote.activeThread;
-  const defaultModel = remote.models.find((model) => model.isDefault) ?? remote.models[0];
-  const effectiveModel = activeThread?.model || newTaskModel || defaultModel?.model || '';
+  const desktopDefaults = remote.desktopModelDefaults ?? EMPTY_DESKTOP_MODEL_DEFAULTS;
+  const inheritedModel = desktopDefaults.model ?? '';
+  const inheritedEffort = desktopDefaults.reasoningEffort ?? '';
+  const effectiveModel = activeThread?.model || inheritedModel;
   const activeModelInfo = findModelInfo(remote.models, effectiveModel, activeThread?.modelProvider) ?? undefined;
-  const activeEffort = activeThread ? activeThread.reasoningEffort ?? '' : newTaskEffort;
+  const activeEffort = activeThread ? activeThread.reasoningEffort ?? '' : inheritedEffort;
   const effectivePermissions = activeThread?.permissionProfile || newTaskPermissions || remote.defaultPermissionProfile || '';
   const currentProject = activeThread ? threadProject(activeThread, remote.projects)
     : remote.projects.find(project => project.id === selectedProjectId);
@@ -230,10 +240,6 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
   }, [remote.connected, remote.refreshPermissions, permissionCwd]);
 
   useEffect(() => {
-    if (!newTaskModel && defaultModel) setNewTaskModel(defaultModel.model);
-  }, [defaultModel, newTaskModel]);
-
-  useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.target instanceof Element && event.target.closest('dialog[open]')) return;
       const editing = event.target instanceof Element &&
@@ -270,6 +276,8 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
     if (projectId !== undefined) setSelectedProjectId(projectId);
     setSidebarOpen(false);
     setNewTaskMode('default');
+    setNewTaskModel('');
+    setNewTaskEffort('');
     setPendingPlan(null);
     setCommandDialog(null);
     setComposerFocusRequest((value) => value + 1);
@@ -286,7 +294,9 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
   async function changeModel(model: string) {
     const info = findModelInfo(remote.models, model);
     if (!activeThread) {
-      setNewTaskModel(model);
+      const selection = newThreadSelection(newTaskModel, newTaskEffort, model, newTaskEffort, desktopDefaults);
+      setNewTaskModel(selection.model);
+      setNewTaskEffort(selection.effort);
       if (newTaskEffort && !reasoningOptionsForModel(info).some(option => option.value === newTaskEffort)) {
         setNewTaskEffort('');
       }
@@ -303,7 +313,8 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
 
   async function changeEffort(effort: string) {
     if (!activeThread) {
-      setNewTaskEffort(effort);
+      const selection = newThreadSelection(newTaskModel, newTaskEffort, newTaskModel, effort, desktopDefaults);
+      setNewTaskEffort(selection.effort);
       return;
     }
     await remote.setThreadSettings(activeThread.id, {
@@ -367,8 +378,7 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
         const thread = await remote.createThread({
           ...(cwd ? { cwd } : {}),
           ...(project?.id ? { projectId: project.id } : {}),
-          ...(newTaskModel ? { model: newTaskModel } : {}),
-          ...(newTaskEffort ? { effort: newTaskEffort } : {}),
+          ...newThreadOverrides(newTaskModel, newTaskEffort),
           ...(newTaskMode === 'plan'
             ? { collaborationMode: collaborationMode('plan', effectiveModel, activeEffort || null) } : {}),
           ...(effectivePermissions ? { permissions: effectivePermissions } : {})
@@ -391,11 +401,11 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
   async function submitHome(text: string, attachments: ComposerAttachment[], skills: SkillInfo[], submitted?: ComposerInput) {
     const project = remote.projects.find((entry) => entry.id === selectedProjectId);
     const cwd = selectedProjectRoot(project, projectRoots);
+    const overrides = newThreadOverrides(newTaskModel, newTaskEffort);
     const thread = await remote.createThread({
       ...(cwd ? { cwd } : {}),
       ...(project?.id ? { projectId: project.id } : {}),
-      ...(newTaskModel ? { model: newTaskModel } : {}),
-      ...(newTaskEffort ? { effort: newTaskEffort } : {}),
+      ...overrides,
       ...(newTaskMode === 'plan'
         ? { collaborationMode: collaborationMode('plan', effectiveModel, activeEffort || null) } : {}),
       ...(effectivePermissions ? { permissions: effectivePermissions } : {})
@@ -403,8 +413,7 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
     await sendTransferredComposerDraft(composerDrafts, 'home', thread.id, submitted ?? { text, attachments, skills },
       async () => {
         await remote.sendTurn(thread.id, text, {
-          ...(newTaskModel ? { model: newTaskModel } : {}),
-          ...(newTaskEffort ? { effort: newTaskEffort } : {}),
+          ...overrides,
           ...(newTaskMode === 'plan'
             ? { collaborationMode: collaborationMode('plan', effectiveModel, activeEffort || null) } : {})
         }, attachments, skills);
@@ -651,6 +660,16 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
             selectedProjectId={selectedProjectId}
             model={newTaskModel}
             effort={newTaskEffort}
+            inheritedModel={inheritedModel}
+            inheritedEffort={inheritedEffort}
+            modelLabel={newThreadModelLabel(remote.models, newTaskModel, desktopDefaults,
+              remote.desktopModelDefaultsLoading)}
+            controlModelLabel={newThreadControlModelLabel(remote.models, newTaskModel, desktopDefaults,
+              remote.desktopModelDefaultsLoading)}
+            effortLabel={newThreadEffortLabel(remote.models, newTaskEffort, newTaskModel, desktopDefaults,
+              remote.desktopModelDefaultsLoading)}
+            desktopModelDefaults={desktopDefaults}
+            desktopModelDefaultsLoading={remote.desktopModelDefaultsLoading}
             permissionsValue={effectivePermissions}
             cwdChanging={changingRoot}
             onPermissionsChange={changePermissions}

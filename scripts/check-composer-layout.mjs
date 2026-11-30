@@ -56,7 +56,8 @@ app.get('/api/auth/status', (_q, r) => r.json({ configured: true, authenticated:
 app.get('/api/bootstrap', (_q, r) => r.json({ configured: true, authenticated: true, workspace: {
   threads: { data: threads, nextCursor: null }, models: { data: [model] }, projects: { data: [] } } }));
 app.get('/api/threads', (_q, r) => r.json({ data: threads, nextCursor: null }));
-app.get('/api/permissions', (_q, r) => r.json({ data: [{ id: ':workspace', allowed: true }], defaultProfile: ':workspace' }));
+app.get('/api/permissions', (_q, r) => r.json({ data: [{ id: ':workspace', allowed: true }],
+  defaultProfile: ':workspace', defaults: { model: 'demo', reasoningEffort: 'high' } }));
 app.get('/api/connections', (_q, r) => r.json({ publicOrigin: null, lanOrigins: [] }));
 app.get('/api/thread/open', (q, r) => r.json({ result: { thread: threads.find(t => t.id === q.query.threadId) ?? threads[0] },
   items: latest, turns: turns.slice(1), nextCursor: 'older', turnsCursor: null, activeTurnId: null }));
@@ -99,7 +100,9 @@ function receive(socket, raw) {
       result = { goal: { threadId: p.threadId, objective: p.objective, status: p.status ?? 'active',
         tokenBudget: null, tokensUsed: 0, timeUsedSeconds: 0, createdAt: now, updatedAt: now } };
     }
-    if (['turn/start', 'turn/steer', 'turn/interrupt'].includes(m.method)) actions.push({ method: m.method, params: p });
+    if (['thread/start', 'turn/start', 'turn/steer', 'turn/interrupt'].includes(m.method)) {
+      actions.push({ method: m.method, params: p });
+    }
     if (['thread/start', 'thread/fork'].includes(m.method) && p.ephemeral) {
       result = { thread: { ...threads[0], id: 'side', ephemeral: true } };
     }
@@ -108,6 +111,9 @@ function receive(socket, raw) {
       event('turn/completed', { threadId: p.threadId, turn: { id: p.turnId, status: 'interrupted',
         startedAt: Math.floor(Date.now() / 1000) - 2, completedAt: Math.floor(Date.now() / 1000), durationMs: 2000 } });
       return;
+    }
+    if (m.method === 'thread/start' && !p.ephemeral) {
+      result = { thread: { ...threads[0], ...p, status: { type: 'idle' } } };
     }
     if (m.method === 'turn/start') {
       if (p.threadId === 'side') {
@@ -133,6 +139,8 @@ app.get('/api/connection', (q, r) => {
   send(peer, { type: 'hello', connectedAt: new Date().toISOString(), codexAvailable: true });
   send(peer, { type: 'bridge.status', status: 'ready' });
 });
+app.get('/api/thread/summary', (_q, r) => r.json({ items: [], attachments: [], nextCursor: null,
+  attachmentsCursor: null, active: false, stale: false }));
 app.post('/api/connection', express.json(), (q, r) => {
   const peer = httpPeers.get(q.query.id);
   if (!peer) return r.sendStatus(409);
@@ -146,7 +154,7 @@ sockets.on('connection', socket => {
   send(socket, { type: 'bridge.status', status: 'ready' });
   socket.on('message', raw => receive(socket, raw));
 });
-const directory = 'output/playwright/composer-028';
+const directory = 'output/playwright/composer-029';
 await fs.mkdir(directory, { recursive: true });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const browser = await chromium.launch({ channel: process.env.REMOTE_BROWSER_CHANNEL ?? 'chrome', headless: true });
@@ -169,6 +177,38 @@ try {
       window: scrollY,
       stream: document.querySelector('.message-stream')?.scrollTop ?? null
     }));
+    if (size.name === 'small-phone') {
+      await page.getByRole('button', { name: '\u6253\u5f00\u4efb\u52a1\u5217\u8868', exact: true }).click();
+      await page.getByRole('button', { name: '\u65b0\u804a\u5929', exact: true }).click();
+      await page.locator('.home-view').waitFor();
+      const homeComposer = page.locator('.home-view .composer');
+      await page.waitForFunction(() => !document.querySelector('.home-view .composer textarea')?.disabled);
+      const homeModel = homeComposer.locator('.composer-setting');
+      await homeComposer.locator('textarea').fill('Follow the Desktop defaults');
+      const homeModelValue = await homeModel.getAttribute('aria-label');
+      await page.screenshot({ path: `${directory}/${size.name}-home-follow-desktop.png` });
+      const homeBefore = actions.length;
+      await homeModel.click();
+      const modelMenu = page.locator('.composer-popover');
+      await modelMenu.waitFor();
+      await modelMenu.getByRole('menuitemradio', { name: /跟随桌面/ }).click();
+      await modelMenu.waitFor({ state: 'detached' });
+      await homeComposer.locator('.composer-send').click();
+      await page.waitForFunction(() => document.querySelector('.thread-screen .composer'));
+      const createAction = actions.slice(homeBefore).find(action => action.method === 'thread/start');
+      const turnAction = actions.slice(homeBefore).find(action => action.method === 'turn/start');
+      assert(createAction && turnAction);
+      for (const action of [createAction, turnAction]) {
+        for (const field of ['model', 'effort', 'config']) {
+          assert.equal(Object.hasOwn(action.params, field), false,
+            `${action.method} unexpectedly sent ${field}: ${JSON.stringify(action.params)}`);
+        }
+      }
+      results.push({ viewport: size.name, homeInherit: true, homeModelValue,
+        inheritedRequestFieldsOmitted: true, errors });
+      await context.close();
+      continue;
+    }
     const addButton = page.getByRole('button', { name: '添加文件和上下文', exact: true });
     await addButton.click();
     const addMenu = page.locator('.composer-popover--add');
@@ -207,6 +247,38 @@ try {
     assert(addMenuGeometry.scrollOwners.length <= 1,
       `Add menu has nested scroll owners: ${JSON.stringify(addMenuGeometry)}`);
     await page.screenshot({ path: `${directory}/${size.name}-add-menu.png` });
+    if (size.name === 'small-phone') {
+      await page.getByRole('button', { name: '\u6253\u5f00\u4efb\u52a1\u5217\u8868', exact: true }).click();
+      await page.getByRole('button', { name: '\u65b0\u804a\u5929', exact: true }).click();
+      await page.locator('.home-view').waitFor();
+      const homeComposer = page.locator('.home-view .composer');
+      await page.waitForFunction(() => !document.querySelector('.home-view .composer textarea')?.disabled);
+      const homeModel = homeComposer.locator('.composer-setting');
+      await homeComposer.locator('textarea').fill('Follow the Desktop defaults');
+      const homeModelValue = await homeModel.getAttribute('aria-label');
+      await homeModel.click();
+      const modelMenu = page.locator('.composer-popover');
+      await modelMenu.waitFor();
+      await modelMenu.getByRole('menuitemradio', { name: /跟随桌面/ }).click();
+      await modelMenu.waitFor({ state: 'detached' });
+      await page.screenshot({ path: `${directory}/${size.name}-home-follow-desktop.png` });
+      const homeBefore = actions.length;
+      await homeComposer.locator('.composer-send').click();
+      await page.waitForFunction(() => document.querySelector('.thread-screen .composer'));
+      const createAction = actions.slice(homeBefore).find(action => action.method === 'thread/start');
+      const turnAction = actions.slice(homeBefore).find(action => action.method === 'turn/start');
+      assert(createAction && turnAction);
+      for (const action of [createAction, turnAction]) {
+        for (const field of ['model', 'effort', 'config', 'permissions']) {
+          assert.equal(Object.hasOwn(action.params, field), false,
+            `${action.method} unexpectedly sent ${field}: ${JSON.stringify(action.params)}`);
+        }
+      }
+      results.push({ viewport: size.name, homeInherit: true, homeModelValue,
+        inheritedRequestFieldsOmitted: true, errors });
+      await context.close();
+      continue;
+    }
     const filesMenu = addMenu.getByRole('menuitem', { name: /文件和文件夹/ });
     await filesMenu.click();
     await addMenu.getByRole('menuitem', { name: '选择文件', exact: true }).waitFor();

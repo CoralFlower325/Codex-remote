@@ -193,6 +193,29 @@ describe('thread dock load ordering', () => {
     expect(calls.find(call => call.method === 'turn/start')?.params).toMatchObject({ threadId: created.id, effort: 'high' });
   });
 
+  it('leaves new-chat model and effort unset when inheriting Desktop defaults', async () => {
+    const f = fixture(() => new Promise(() => {}));
+    const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
+    const created = { ...thread, id: 'inherited-chat', status: { type: 'idle' } };
+    connection.options.onSocket({ readyState: 1, send: (payload: string) => {
+      const message = JSON.parse(payload);
+      if (message.type !== 'rpc') return;
+      calls.push(message);
+      connection.options.onMessage({ type: 'rpc.result', id: message.id,
+        result: message.method === 'thread/start' ? { thread: created }
+          : message.method === 'turn/start' ? { turn: { id: 'inherited-turn', status: 'inProgress' } }
+            : { data: [], nextCursor: null } });
+    } });
+    const result = await f.remote.createThread({});
+    await f.remote.sendTurn(result.id, 'Inherit defaults');
+    const start = calls.find(call => call.method === 'thread/start');
+    const turn = calls.find(call => call.method === 'turn/start');
+    expect(start?.params).not.toHaveProperty('model');
+    expect(start?.params).not.toHaveProperty('effort');
+    expect(turn?.params).not.toHaveProperty('model');
+    expect(turn?.params).not.toHaveProperty('effort');
+  });
+
   it('renders goal and steering before a stalled realtime connection or history read completes', async () => {
     const fetcher = vi.fn<typeof fetch>((path) => String(path).includes('/dock/goal') ? json({ goal })
       : String(path).includes('/dock/queue') ? json({ data: [queued] }) : new Promise(() => {}));

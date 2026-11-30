@@ -43,6 +43,11 @@ import { applyHistoryWindow, historyPageQuery } from './history-window-controlle
 import { HISTORY_WINDOW_LIMIT } from './history-window';
 import type { CreateThreadOptions, RemoteController, ThreadSettingsPatch } from './remote-contracts';
 import { RemoteRequestRegistry } from './remote-request-registry';
+import {
+  DesktopModelDefaults,
+  EMPTY_DESKTOP_MODEL_DEFAULTS,
+  desktopModelDefaultsFromConfig
+} from './new-thread-defaults';
 
 interface PendingServerResponse {
   resolve: () => void;
@@ -69,6 +74,8 @@ export function useRemote({
   const [bridgeStatus, setBridgeStatus] = useState<BridgeStatus>({ status: 'offline' });
   const [permissionProfiles, setPermissionProfiles] = useState<PermissionProfile[]>([]);
   const [defaultPermissionProfile, setDefaultPermissionProfile] = useState<string | null>(null);
+  const [desktopModelDefaults, setDesktopModelDefaults] = useState<DesktopModelDefaults>(EMPTY_DESKTOP_MODEL_DEFAULTS);
+  const [desktopModelDefaultsLoading, setDesktopModelDefaultsLoading] = useState(false);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [selectionRevision, setSelectionRevision] = useState(0);
   const [activeTurnId, setActiveTurnId] = useState<string | null>(null);
@@ -257,13 +264,21 @@ export function useRemote({
     const query = new URLSearchParams(cwd ? { cwd } : {});
     const path = `/api/permissions?${query}`;
     if (!permissionRequestsRef.current.has(path)) permissionRequestsRef.current.cancel();
+    setDesktopModelDefaultsLoading(true);
     try {
-      const result = await permissionRequestsRef.current.get<{ data: PermissionProfile[]; defaultProfile: string | null }>(path);
+      const result = await permissionRequestsRef.current.get<{
+        data: PermissionProfile[];
+        defaultProfile: string | null;
+        defaults?: unknown;
+      }>(path);
       if (version !== permissionRequestVersionRef.current) return;
       setPermissionProfiles(result.data);
       setDefaultPermissionProfile(result.defaultProfile);
+      setDesktopModelDefaults(desktopModelDefaultsFromConfig(result.defaults));
     } catch (error) {
       if (!isAbortedRequest(error)) throw error;
+    } finally {
+      if (version === permissionRequestVersionRef.current) setDesktopModelDefaultsLoading(false);
     }
   }, []);
 
@@ -2123,6 +2138,8 @@ export function useRemote({
     models,
     permissionProfiles,
     defaultPermissionProfile,
+    desktopModelDefaults,
+    desktopModelDefaultsLoading,
     refreshPermissions,
     projects,
     activeThreadId,

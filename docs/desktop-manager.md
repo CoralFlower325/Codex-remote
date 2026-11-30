@@ -6,7 +6,7 @@ turns and exposes no network control API.
 
 ## Install And Open
 
-Remote 0.3.1 pairs with manager 0.3.2. Download the Windows installer or macOS
+Remote 0.3.2 pairs with manager 0.3.2. Download the Windows installer or macOS
 DMG/ZIP from the independent official [manager release](update-downloads.md).
 Windows packages target x64; macOS packages target Apple Silicon (arm64).
 Initial packages are unsigned; normal Windows reputation/Gatekeeper approval may

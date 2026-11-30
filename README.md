@@ -122,8 +122,10 @@ When Codex++ exposes a loopback debug endpoint, Remote reconnects in the backgro
 A normally launched Codex is never terminated automatically; its Desktop row offers
 an explicit **restart Codex and recover** action.
 
-Remote **0.3.1** pairs with manager **0.3.2**. Version 0.3.0 is withdrawn
-because its global CLI adapter could break Codex Desktop startup; 0.3.1
+Remote **0.3.2** pairs with manager **0.3.2**. New chats follow the model and
+reasoning effort active for the selected project in Codex Desktop and show the
+resolved values. Overrides apply only to the current new chat; existing chats
+retain their own settings. Version 0.3.0 is withdrawn because its global CLI adapter could break Codex Desktop startup; 0.3.1
 removes the adapter and leaves Desktop's own configuration untouched.
 Actual installed versions remain separately recorded in each deployment's acceptance. Install the manager
 manually over 0.2.0, select the same host directory and retry; updating Remote

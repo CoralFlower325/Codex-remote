@@ -8,7 +8,14 @@ import { createPortal } from 'react-dom';
 import { v4 as randomUUID } from 'uuid';
 import { permissionDescription, permissionLabel, type PermissionProfile } from '../../shared/permissions';
 import type { ComposerAttachment, ComposerDocumentAttachment, ContextUsage, ModelInfo, ProjectInfo, SkillInfo, SkillsResult } from '../types';
-import { findModelInfo, modelDisplayName, reasoningLabel, reasoningOptionsWithInherit } from '../workspace-model';
+import {
+  findModelInfo,
+  modelDisplayName,
+  reasoningLabel,
+  reasoningOptionsForModel,
+  reasoningOptionsWithInherit
+} from '../workspace-model';
+import type { DesktopModelDefaults } from '../new-thread-defaults';
 import { findSlashCommand, parseSlashQuery, slashOptions, type SlashCommandId, type SlashOption } from '../slash-commands';
 import { composerKeyboardAction, insertComposerNewline } from '../composer-keyboard';
 import { SlashMenu } from './SlashMenu';
@@ -25,6 +32,13 @@ export interface ComposerProps {
   layout: 'desktop' | 'mobile';
   model: string;
   effort: string;
+  inheritedModel?: string | undefined;
+  inheritedEffort?: string | undefined;
+  modelLabel?: string | undefined;
+  controlModelLabel?: string | undefined;
+  effortLabel?: string | undefined;
+  desktopModelDefaults?: DesktopModelDefaults | undefined;
+  desktopModelDefaultsLoading?: boolean | undefined;
   models: ModelInfo[];
   permissions: string;
   permissionProfiles: PermissionProfile[];
@@ -57,7 +71,8 @@ export interface ComposerProps {
 export type ComposerCommandProps = Pick<ComposerProps, 'onCommand' | 'loadSkills' | 'skillScope' | 'hasSavedThread' | 'mode'>;
 
 export function Composer({
-  variant, layout, model, effort, models, permissions, permissionProfiles, onPermissionsChange,
+  variant, layout, model, effort, inheritedModel = '', inheritedEffort = '', modelLabel, controlModelLabel, effortLabel,
+  desktopModelDefaults, desktopModelDefaultsLoading = false, models, permissions, permissionProfiles, onPermissionsChange,
   projects = [], selectedProjectId = '', activeTurnId, focusRequest = 0, insertRequest,
   draftKey = variant, disabled = false, placeholder, onProjectChange,
   onModelChange, onEffortChange, onSubmit, onStop, onError, contextUsage,
@@ -105,7 +120,17 @@ export function Composer({
   const contextPercent = contextWindow && usedTokens != null
     ? Math.min(100, Math.max(0, usedTokens / contextWindow * 100)) : null;
   const modelInfo = findModelInfo(models, model);
-  const effortOptions = useMemo(() => reasoningOptionsWithInherit(modelInfo), [modelInfo]);
+  const effortOptions = useMemo(() => {
+    const options = reasoningOptionsWithInherit(modelInfo);
+    return variant === 'home' ? options.filter(option => option.value !== '') : options;
+  }, [modelInfo, variant]);
+  const inheritsDesktop = variant === 'home' && !model;
+  const displayModel = modelLabel ?? modelDisplayName(models, model);
+  const displayEffort = effortLabel ?? (effort
+    ? reasoningLabel(modelInfo, effort)
+    : desktopModelDefaultsLoading ? '读取中' : '跟随桌面');
+  const compactModel = controlModelLabel ?? (inheritsDesktop ? '桌面继承' : displayModel);
+  const compactEffort = displayEffort.replace(/^跟随桌面 · /, inheritsDesktop ? '桌面 · ' : '');
   const activeMenu = renderedMenu ?? menu;
   const menuLabel = activeMenu === 'add' ? '添加'
     : activeMenu === 'permissions' ? '访问权限'
@@ -571,32 +596,54 @@ export function Composer({
                     <small>{permissionDescription(profile.id, profile.description)}</small></span>
                   {permissions === profile.id && <Check size={15} aria-hidden="true" />}
                 </button>
-              )) : activeMenu === 'models' ? models.map((entry) => (
-                <button type="button" role="menuitemradio" className="model-option" key={entry.id}
+              )) : activeMenu === 'models' ? <>
+                {variant === 'home' && <button type="button" role="menuitemradio" className="model-option"
+                  aria-checked={!model} title="跟随当前项目在 Codex Desktop 中生效的模型。"
+                  disabled={changing} onClick={() => void changeSetting(() => onModelChange(desktopModelDefaults?.model ?? ''))}>
+                  <span className="model-option-copy"><span>跟随桌面</span>
+                    <small>{desktopModelDefaultsLoading ? '正在读取实际模型…'
+                      : desktopModelDefaults?.model ? desktopModelDefaults.model : '由 Desktop 决定当前项目的默认模型'}</small></span>
+                  {!model && <Check size={15} aria-hidden="true" />}
+                </button>}
+                {models.map((entry) => <button type="button" role="menuitemradio" className="model-option" key={entry.id}
                   aria-checked={entry.id === model || entry.model === model}
                   title={entry.description || entry.displayName} disabled={changing}
                   onClick={() => void changeSetting(() => onModelChange(entry.model))}>
                   <span className="model-option-copy"><span>{modelDisplayName(models, entry.model)}</span>
                     {entry.description && <small>{entry.description}</small>}</span>
                   {(entry.id === model || entry.model === model) && <Check size={15} aria-hidden="true" />}
-                </button>
-              )) : effortOptions.map((option) => (
-                <button type="button" role="menuitemradio" className="model-option" key={option.value}
-                  aria-checked={option.value === effort}
-                  title={modelInfo?.supportedReasoningEfforts?.find(entry => entry.reasoningEffort === option.value)?.description ||
-                    '推理强度影响模型思考深度、响应时间和用量。'} disabled={changing}
-                  onClick={() => void changeSetting(() => onEffortChange(option.value))}>
-                  <span>{option.label}</span>
-                  {option.value === effort && <Check size={15} aria-hidden="true" />}
-                </button>
-              ))}
+                </button>)}
+              </> : <>
+                {variant === 'home' && <button type="button" role="menuitemradio" className="model-option"
+                  aria-checked={!effort} title="跟随当前项目在 Codex Desktop 中生效的推理强度。"
+                  disabled={changing || desktopModelDefaultsLoading}
+                  onClick={() => void changeSetting(() => onEffortChange(desktopModelDefaults?.reasoningEffort ?? ''))}>
+                  <span className="model-option-copy"><span>跟随桌面</span>
+                    <small>{desktopModelDefaultsLoading ? '正在读取实际强度…'
+                      : desktopModelDefaults?.reasoningEffort
+                        ? (effortLabel?.replace(/^跟随桌面 · /, '')
+                          ?? reasoningOptionsForModel(modelInfo).find(entry => entry.value === desktopModelDefaults.reasoningEffort)?.label
+                          ?? desktopModelDefaults.reasoningEffort)
+                        : '由 Desktop 决定当前项目的默认推理强度'}</small></span>
+                  {!effort && <Check size={15} aria-hidden="true" />}
+                </button>}
+                {effortOptions.map((option) => (
+                  <button type="button" role="menuitemradio" className="model-option" key={option.value}
+                    aria-checked={option.value === effort}
+                    title={modelInfo?.supportedReasoningEfforts?.find(entry => entry.reasoningEffort === option.value)?.description ||
+                      '推理强度影响模型思考深度、响应时间和用量。'} disabled={changing}
+                    onClick={() => void changeSetting(() => onEffortChange(option.value))}>
+                    <span>{option.label}</span>
+                    {option.value === effort && <Check size={15} aria-hidden="true" />}
+                  </button>))}
+              </>}
             </div>}
             {activeMenu === 'settings' && <p className="settings-note model-menu-note">推理强度影响思考深度、响应时间和用量；可用档位由当前模型决定。</p>}
             {activeMenu === 'settings' && effortOptions.length === 1 &&
               <p className="settings-note model-menu-note">当前模型目录未返回可用推理档位，请稍后重试同步。</p>}
             {activeMenu === 'settings' && (
               <button type="button" role="menuitem" className="model-submenu-button" onClick={() => setMenu('models')}>
-                <span>模型</span><span className="model-submenu-value">{modelDisplayName(models, model)}</span><ChevronRight size={15} />
+                <span>模型</span><span className="model-submenu-value">{displayModel}</span><ChevronRight size={15} />
               </button>
             )}
           </div>
@@ -738,12 +785,12 @@ export function Composer({
             </button>
             <button type="button" className="composer-setting" ref={settingsButtonRef}
               aria-haspopup="menu" aria-expanded={menu === 'settings' || menu === 'models'}
-              disabled={models.length === 0 || changing}
+              disabled={changing || models.length === 0 && variant !== 'home'}
               onClick={() => setMenu((current) => current === 'settings' || current === 'models' ? null : 'settings')}
-              aria-label={`${modelDisplayName(models, model)}，${reasoningLabel(modelInfo, effort)}`}
-              title={`${modelInfo?.description || modelDisplayName(models, model)}\n推理强度：${reasoningLabel(modelInfo, effort)}；影响思考深度、响应时间和用量。`}>
-              <span>{modelDisplayName(models, model)}</span>
-              {effort && <span className="composer-effort">{reasoningLabel(modelInfo, effort)}</span>}
+              aria-label={`${displayModel}，${displayEffort}`}
+              title={`${modelInfo?.description || displayModel}\n推理强度：${displayEffort}；影响思考深度、响应时间和用量。`}>
+              <span>{compactModel}</span>
+              {compactEffort && <span className="composer-effort">{compactEffort}</span>}
               <ChevronDown size={13} aria-hidden="true" />
             </button>
           </div>

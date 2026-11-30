@@ -24,6 +24,7 @@ import type {
 } from './types';
 import type { PermissionProfile } from '../shared/permissions';
 import type { QueuedSubmission } from './queued-messages';
+import type { DesktopModelDefaults } from './new-thread-defaults';
 
 export type ConnectionStatus = 'authenticated' | 'disconnected' | BridgeStatus['status'];
 
@@ -52,6 +53,8 @@ export interface DirectoryView {
 export interface PermissionView {
   permissionProfiles: PermissionProfile[];
   defaultPermissionProfile: string | null;
+  desktopModelDefaults: DesktopModelDefaults;
+  desktopModelDefaultsLoading: boolean;
 }
 
 export interface ConversationView {
@@ -193,7 +196,9 @@ export function projectRemoteViews(remote: RemoteViewSource): RemoteViews {
     },
     permissions: {
       permissionProfiles: remote.permissionProfiles,
-      defaultPermissionProfile: remote.defaultPermissionProfile
+      defaultPermissionProfile: remote.defaultPermissionProfile,
+      desktopModelDefaults: remote.desktopModelDefaults,
+      desktopModelDefaultsLoading: remote.desktopModelDefaultsLoading
     },
     conversation: {
       activeThreadId: remote.activeThreadId,
