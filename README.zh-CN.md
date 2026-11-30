@@ -10,7 +10,7 @@
 
 [![CI](https://github.com/CoralFlower325/Codex-remote/actions/workflows/ci.yml/badge.svg)](https://github.com/CoralFlower325/Codex-remote/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/CoralFlower325/Codex-remote?color=24292f)](https://github.com/CoralFlower325/Codex-remote/releases) ![Node.js](https://img.shields.io/badge/Node.js-%3E%3D22.19-43853d) [![MIT](https://img.shields.io/badge/license-MIT-0969da)](LICENSE)
 
-[快速开始](#快速开始) · [使用指南](docs/guide.zh-CN.md) · [文档索引](docs/README.md) · [版本记录](https://github.com/CoralFlower325/Codex-remote/releases)
+[下载](#下载) · [快速开始](#快速开始) · [使用指南](docs/guide.zh-CN.md) · [文档索引](docs/README.md) · [版本记录](https://github.com/CoralFlower325/Codex-remote/releases)
 
 </div>
 
@@ -27,6 +27,10 @@ Remote 连接 **Codex Desktop 自己的 App Server**，让浏览器与桌面共�
 | 共享会话、项目、原生模型、推理强度与技能 | 折叠执行记录、统一或并排 diff、文件及网页预览 | 会话级权限、受支持的审批和原生提问表单 |
 | 主会话队列、引导、临时侧聊与子智能体查看 | 回合导航，以及汇集 PR、输出和来源的摘要面板 | 断线恢复不重放结果不确定的操作，按需开启 Web Push 和检查更新 |
 
+**新会话默认跟随 Desktop。** Remote 使用所选项目当前生效的模型和推理强度；
+选“无项目”时使用主机的默认工作目录。打开输入框的模型设置可查看继承值。
+临时选择只用于这次新会话，已有聊天保留自己的设置。详见[模型、权限与状态](docs/guide.zh-CN.md#模型权限与状态)。
+
 回复支持行内和独立 LaTeX 公式，长公式可横向滚动；公式渲染器与字体按需加载。
 
 侧栏当前文件随主机保存自动更新，保留阅读位置；PDF 和 Office 更新保留页码与缩放。隐藏预览后停止监听。
@@ -42,6 +46,16 @@ Remote 连接 **Codex Desktop 自己的 App Server**，让浏览器与桌面共�
 手机附件和回合索引控件采用 24px，模型控件保持 36px。输入区始终只有一个主操作：运行中的任务在输入为空时显示停止，添加文字、文件或技能后切换为发送。运行中发送会立即显示在输入框上方的原生待发/引导条，可编辑、引导或关闭排队；会话历史入口紧靠发送按钮左侧。桌面附件和索引也采用紧凑尺寸。视口规则和设备验收边界见[布局指南](docs/guide.zh-CN.md#响应式布局)。
 
 </details>
+
+## 下载
+
+| 组件 | 正式版本 | 用途 |
+| --- | --- | --- |
+| Remote | [0.3.2 正式版](https://github.com/CoralFlower325/Codex-remote/releases/tag/v0.3.2) | Windows x64 和 macOS Apple Silicon 签名运行包，用于升级已安装的 Remote |
+| 本机管理器（可选） | [0.3.2 独立发布](https://github.com/CoralFlower325/Codex-remote/releases/tag/manager-v0.3.2) | Windows x64 安装程序、macOS Apple Silicon DMG 和 ZIP |
+
+首次从源码安装见下方。已有安装请查阅[更新与下载指南](docs/update-downloads.md)。
+两者独立更新；更新 Remote 不会替换已安装的管理器。0.3.0 已因影响 Desktop 启动而撤回，请勿安装。
 
 ## 快速开始
 
@@ -106,29 +120,10 @@ cd Codex-remote
 
 安装完成后，主机上的 `Start Remote.cmd` / `Stop Remote.cmd` 或 `.command` 文件管理后台运行，Windows 无需常驻终端。关闭 Remote 会保留 Codex Desktop；Windows 开关也管理已配置的 Tunnel 任务，macOS 的独立隧道需单独管理。
 
-可选的[本机管理器](docs/desktop-manager.zh-CN.md)自动探测安装目录，提供启停、诊断修复、密码和设备管理与确认后的版本更新，
-Windows 常驻右下通知区域，macOS 常驻顶部菜单栏。
-更新显示中文步骤、百分比和耗时；标准安装优先使用校验后的预构建运行包，
-源码定制安装保留隔离构建。管理器重启后可恢复中断的安装。
-选择现有安装目录，关闭窗口后继续常驻。Release 提供未签名安装包；
-macOS GUI 的实机验收仍待完成。管理器 0.3.2 可逐项监控所有公网入口，
-并能显式管理带自动重连的 Windows SSH 反向隧道。
-Codex++ 暴露本机调试端点时，Remote 会在后台静默重连。普通启动的 Codex
-不会被自动关闭；“Desktop 同步”行提供明确的“重启 Codex 并恢复”按钮。
-
-Remote **0.3.2** 为当前版本，配套管理器 **0.3.2**。新会话默认跟随当前项目在
-Codex Desktop 中生效的模型和思考强度，并在输入框显示实际值；未手动选择时不提交覆盖值。
-临时选择只作用于当前新会话，已有聊天继续使用自己的设置。0.3.0 已撤回：它的全局
-CLI 适配层会导致 Codex Desktop 启动和策略读取异常；0.3.1 已移除适配层，
-不再修改 Desktop 自身的启动与配置。
-各主机实际安装版本以部署验收记录为准。请手动下载安装包覆盖旧管理器，
-选择原主机目录重试；单独更新 Remote 不能替换旧管理器内置的更新器。
-本批独立[管理器下载](docs/update-downloads.md)使用官方 GitHub Release；
-Remote 运行包仍优先走项目自有公共分发，并有官方备用地址。
-分发可达时，标准运行包更新无需直连 GitHub，也不运行 Git/npm；源码定制更新仍需
-Git/npm 网络，实际主机与网络仍需单独验收。
-管理器自更新仍暂停，**0.2.0AU** 开发线独立保留，不进入正式发布；
-签名、公证及恢复开发的条件见[断点记录](docs/manager-self-update-checkpoints.md)。
+可选的[本机管理器](docs/desktop-manager.zh-CN.md)可启动、停止和诊断现有安装，
+管理密码和设备，并显示更新进度。常规安装优先使用校验后的运行包，有源码定制时使用隔离构建。
+已显式配置的 Windows SSH 反向隧道可以由管理器维护。检测到可用的 Codex++ 调试端点时会在后台重连；
+普通启动的 Codex 只有在用户点击“重启 Codex 并恢复”后才会重启。
 
 ## 为持续工作的会话准备
 
@@ -152,6 +147,8 @@ Codex 原生运行错误会保留在对应轮次，展示已有的 HTTP 状态�
 
 ## 支持范围与边界
 
+下表是平台支持情况；本版具体通过的检查见 [0.3.2 发布验收](docs/remote-0.3.2-release-acceptance.md)。
+
 | 范围 | 验证状态 |
 | --- | --- |
 | Windows | 已登录 Desktop 的实机验收 |
@@ -161,7 +158,7 @@ Codex 原生运行错误会保留在对应轮次，展示已有的 HTTP 状态�
 
 界面目前为**简体中文**。Desktop 内部接口可能随版本变化。部分审批表单、真实原生答案提交和系统通知显示仍需专项实机验收。
 
-Remote 面向**可信操作者控制自己的电脑**。使用强密码与 HTTPS，保持 `.env`、`data/`、凭据、日志和调试端口私有。公共应用缓存不包含会话与 API；独立的已认证设备快照有容量和时效限制。公开主机入口前请阅读[安全说明](SECURITY.md)和[完整限制](docs/guide.zh-CN.md#已知限制)。模型与项目目录会沿原生游标读完整快照，并在重连时刷新；模型默认值仍可能受全局配置覆盖影响。
+Remote 面向**可信操作者控制自己的电脑**。使用强密码与 HTTPS，保持 `.env`、`data/`、凭据、日志和调试端口私有。公共应用缓存不包含会话与 API；独立的已认证设备快照有容量和时效限制。公开主机入口前请阅读[安全说明](SECURITY.md)和[完整限制](docs/guide.zh-CN.md#已知限制)。
 
 ## 文档与参与贡献
 

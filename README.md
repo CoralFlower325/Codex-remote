@@ -10,7 +10,7 @@ Continue chats, review changes and answer native questions from your phone or an
 
 [![CI](https://github.com/CoralFlower325/Codex-remote/actions/workflows/ci.yml/badge.svg)](https://github.com/CoralFlower325/Codex-remote/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/CoralFlower325/Codex-remote?color=24292f)](https://github.com/CoralFlower325/Codex-remote/releases) ![Node.js](https://img.shields.io/badge/Node.js-%3E%3D22.19-43853d) [![MIT](https://img.shields.io/badge/license-MIT-0969da)](LICENSE)
 
-[Quick start](#quick-start) · [User guide](docs/guide.md) · [Documentation](docs/README.md) · [Releases](https://github.com/CoralFlower325/Codex-remote/releases)
+[Downloads](#downloads) · [Quick start](#quick-start) · [User guide](docs/guide.md) · [Documentation](docs/README.md) · [Releases](https://github.com/CoralFlower325/Codex-remote/releases)
 
 </div>
 
@@ -26,6 +26,12 @@ Remote connects to **Codex Desktop's own App Server**, so your browser and Deskt
 | --- | --- | --- |
 | Shared chats, projects, native models, reasoning levels and skills | Folded execution records, unified/split diffs and file/web previews | Per-chat permissions, supported approvals and native question forms |
 | Main-chat queues, steering, temporary side chats and subagent viewers | Conversation outline and a summary panel for PRs, outputs and sources | Reconnection without replaying uncertain actions, opt-in Web Push and version checks |
+
+**New chats follow Desktop by default.** Remote uses the model and reasoning effort
+for the selected project, or the host's default working directory when no project
+is selected. Open the composer's model settings to see the inherited values.
+Overrides apply to the new chat you are starting; existing chats keep their own
+settings. See [models, permissions, and state](docs/guide.md#models-permissions-and-state).
 
 Replies render inline and display LaTeX formulas, with horizontal scrolling for
 long equations. The formula renderer and fonts load only when needed.
@@ -43,6 +49,18 @@ PDF and Office updates retain page and zoom. Hidden previews stop watching.
 Mobile attachment and conversation-index controls use 24px sizing; model controls remain 36px. The composer keeps one primary action: stop while a running turn has an empty input, then send once text, files or skills are present. Active-turn sends appear immediately in the native queued/Guide strip above the composer, where they can be edited, steered or disabled. The conversation-history trigger sits immediately left of the primary action. Desktop attachment/index controls also use compact sizes. See the [layout guide](docs/guide.md#responsive-layout) for viewport rules and device acceptance limits.
 
 </details>
+
+## Downloads
+
+| Component | Stable release | Use |
+| --- | --- | --- |
+| Remote | [0.3.2 release](https://github.com/CoralFlower325/Codex-remote/releases/tag/v0.3.2) | Signed Windows x64 and macOS Apple Silicon runtime packages for updating an existing Remote installation |
+| Desktop Manager (optional) | [0.3.2 manager release](https://github.com/CoralFlower325/Codex-remote/releases/tag/manager-v0.3.2) | Windows x64 installer and macOS Apple Silicon DMG and ZIP |
+
+For a first-time source installation, follow the steps below. For an existing installation,
+see [downloads and updates](docs/update-downloads.md). The two components update
+separately; updating Remote does not replace the installed manager.
+Version 0.3.0 was withdrawn because it could break Desktop startup. Do not install it.
 
 ## Quick Start
 
@@ -109,34 +127,13 @@ Publish the protected web origin through an **HTTPS tunnel or reverse proxy**. B
 
 After setup, the host's `Start Remote.cmd` / `Stop Remote.cmd` or `.command` files manage background operation. Windows needs no persistent console window. Stopping Remote leaves Codex Desktop open. Windows controls also manage the configured Tunnel task; macOS manages an independent tunnel separately.
 
-The optional [Desktop Manager](docs/desktop-manager.md) detects installed hosts and adds local start/stop,
-actionable health checks, password/device administration and confirmed version updates, with a Windows notification-area icon
-or macOS top menu-bar icon. Updates show Chinese stages, percentage progress and elapsed
-time. Standard installations prefer verified prebuilt runtimes; customized source
-installations retain isolated builds. Interrupted installs recover when the manager restarts.
-Choose the existing installation; closing the window
-keeps it in the tray. Releases provide unsigned installers. Live macOS GUI acceptance
-remains pending. Manager 0.3.2 also monitors every configured public origin and
-can manage an explicitly configured Windows SSH reverse tunnel with automatic restart.
-When Codex++ exposes a loopback debug endpoint, Remote reconnects in the background.
-A normally launched Codex is never terminated automatically; its Desktop row offers
-an explicit **restart Codex and recover** action.
-
-Remote **0.3.2** pairs with manager **0.3.2**. New chats follow the model and
-reasoning effort active for the selected project in Codex Desktop and show the
-resolved values. Overrides apply only to the current new chat; existing chats
-retain their own settings. Version 0.3.0 is withdrawn because its global CLI adapter could break Codex Desktop startup; 0.3.1
-removes the adapter and leaves Desktop's own configuration untouched.
-Actual installed versions remain separately recorded in each deployment's acceptance. Install the manager
-manually over 0.2.0, select the same host directory and retry; updating Remote
-cannot replace the old manager's bundled updater. [Manager downloads](docs/update-downloads.md)
-for this independent manager patch use the official GitHub Release; Remote runtime
-downloads keep the project-owned distribution with official fallback.
-Standard runtime updates need no direct GitHub, Git or npm connection when that
-distribution is reachable; customized source updates still need Git/npm network
-access. Actual host and network acceptance remains separate.
-Manager self-update remains paused. The **0.2.0AU** development line stays outside the
-formal release channel; see [the resume checkpoint](docs/manager-self-update-checkpoints.md).
+The optional [Desktop Manager](docs/desktop-manager.md) starts, stops and diagnoses
+an existing installation, manages passwords and devices, and reports update
+progress. Standard installations prefer verified runtimes; customized installs
+use isolated source builds. The manager can supervise an explicitly configured
+Windows SSH reverse tunnel and reconnect in the background to an available Codex++
+debug endpoint. A normally launched Codex only restarts when the user chooses
+**Restart Codex and recover**.
 
 ## Built For Ongoing Sessions
 
@@ -160,6 +157,8 @@ HTTP status codes and Codex retry state. See [runtime errors](docs/native-runtim
 
 ## Support And Boundaries
 
+The table describes platform coverage. See the [0.3.2 release checks](docs/remote-0.3.2-release-acceptance.md) for what was verified for this version.
+
 | Surface | Verification status |
 | --- | --- |
 | Windows | Signed-in Desktop live acceptance |
@@ -167,7 +166,7 @@ HTTP status codes and Codex retry state. See [runtime errors](docs/native-runtim
 | Phone browsers | Responsive Chromium/Windows WebKit checks; physical iPhone Safari/Home Screen, keyboard and Wi-Fi/5G acceptance pending |
 | Linux | CI build and tests; Desktop integration unvalidated |
 
-The interface currently uses **Simplified Chinese**. Internal Desktop interfaces can change between releases. Some approval forms, real native question submission and physical OS notification display still need dedicated live acceptance. Model/project catalogs follow native cursors to a complete snapshot and refresh on reconnection; model defaults can still differ from global overrides.
+The interface currently uses **Simplified Chinese**. Internal Desktop interfaces can change between releases. Some approval forms, real native question submission and physical OS notification display still need dedicated live acceptance.
 
 Remote is for **one trusted operator controlling their own machine**. Use a strong password and HTTPS. Keep `.env`, `data/`, credentials, logs and debug ports private. Public app caches exclude conversations and APIs; the separate authenticated device snapshot has bounded retention. Review [Security](SECURITY.md) and the [complete limits](docs/guide.md#known-limits) before exposing a host.
 

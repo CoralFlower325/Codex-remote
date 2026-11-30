@@ -1,10 +1,10 @@
 # Desktop Manager Acceptance
 
-Historical manager acceptance records, reconciled 2026-11-26. The current
-Remote **0.3.1** / manager **0.3.2** pair keeps the
-[0.3.1 safety acceptance](remote-0.3.1-safety-acceptance.md) as its Remote
-baseline. The 0.3.2 manager batch is recorded below. Signed-in macOS GUI and LaunchAgent
-acceptance remain separate. Self-update work remains paused as
+The manager 0.3.2 evidence below was recorded against Remote 0.3.1 on
+2026-11-26. Remote 0.3.2 left the manager version and source unchanged; see the
+[Remote 0.3.2 publication record](remote-0.3.2-release-acceptance.md) for that
+release's scope and artifacts. Signed-in macOS GUI and LaunchAgent acceptance
+remain separate. Self-update work remains paused as
 [0.2.0AU](manager-self-update-checkpoints.md). Historical records below retain
 their original scope and counts.
 

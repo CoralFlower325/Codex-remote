@@ -11,16 +11,10 @@ See [composer and spacing acceptance](composer-layout-acceptance.md).
 Remote keeps late native events inside their owning turn and reconciles
 subsequent native reads without duplicates, preserving message content and time
 anchors. See [native history ordering](native-history-order.md).
-Remote 0.3.2 pairs with manager 0.3.2, using manual installer upgrades. New
-chats follow the model and reasoning effort active for the selected project in
-Codex Desktop unless the user chooses an override; existing chats retain their
-own settings.
-Version 0.3.0 is withdrawn because its global CLI adapter could break Codex
-Desktop organization-policy loading. Install 0.3.1 or later over the old app and select
-the same host root.
-Updating Remote cannot change the old manager's bundled updater.
-Manager self-update is preserved on the paused 0.2.0AU development line;
-see [the checkpoint](manager-self-update-checkpoints.md).
+See [downloads and updates](update-downloads.md) for the separately released
+Remote runtime and manager installers. Version 0.3.0 was withdrawn because its
+global CLI adapter could break Codex Desktop startup. Manager self-update remains
+paused; see [the 0.2.0AU checkpoint](manager-self-update-checkpoints.md).
 
 Native runtime errors appear in their owning turns across main, side
 and subagent chats. Original messages, available HTTP codes and native retry state
@@ -838,7 +832,9 @@ Commands call the owning App Server or open the corresponding UI. A failed comma
 - Models are read from native `model/list`; reasoning levels use each model's `supportedReasoningEfforts`. There is no fixed universal set of available levels.
 - Custom providers are configured in Codex, not in a separate Remote provider editor. Their exposed catalog determines the available choices.
 - Model and project metadata load in the authenticated bootstrap and refresh on reconnection. They are not continuously refreshed while the connection stays open. Both catalogs follow native cursors to a complete snapshot with cycle and page limits; incomplete pages are discarded, while task history, task lists, and permission profiles retain separate pagination.
-- New chats currently initialize reasoning from the model catalog default. This can differ from a global Codex configuration override; select the desired level explicitly.
+- In a new chat, **Follow Desktop** (`跟随桌面`) uses the model and reasoning effort that Codex Desktop resolves for the selected project root. If no project is selected, Remote looks up the host's configured default working directory (`CODEX_WORKDIR`). The model menu lists the inherited model when available, even if it is missing from the catalog. The reasoning menu shows the inherited level when available.
+- To choose a different reasoning effort, first choose a different model for this new chat, then pick a level supported by that model. Choose **Follow Desktop** in the model menu to clear both overrides. Starting another new chat resets the overrides; reopening a saved chat uses that chat's settings.
+- In the default new-chat flow, Remote leaves inherited model and effort fields out of the create and first-send requests. If the settings read fails, Remote reports the error and may still show the last values it read. The normal inherited send still lets Desktop choose; Remote does not fall back to the first catalog entry.
 - Permission profiles come from `permissionProfile/list` and update the current chat. Builtins include `:read-only`, `:workspace`, and `:danger-full-access`.
 - Main-chat drafts use tab-scoped `sessionStorage`: text, ready document references, skills and bounded image data. Attachment context is limited to 2 MiB per draft, 4 MiB total and 24 hours. Unfinished or oversized attachments show a recovery notice. Signing out or expired authentication clears private attachment context. Images have preview and removal controls. Successful sends clear only the submitted input; failures retain it, including when a new thread was created before its first send failed. Drafts do not synchronize with Desktop or other devices. Temporary side-chat drafts remain in memory only.
 - Uploads are sent to the local Codex workflow. The remote UI does not implement a separate hosted model service.
