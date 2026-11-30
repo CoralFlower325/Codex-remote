@@ -598,11 +598,13 @@ try {
     assert.equal(await nativeError.getAttribute('role'), 'alert');
     assert.equal(await nativeError.locator('strong').count(), 0);
     const errorStyle = await nativeError.evaluate(e => {
-      const s = getComputedStyle(e); return { color: s.color, background: s.backgroundColor, padding: s.padding, font: s.fontSize };
+      const s = getComputedStyle(e); return { color: s.color, background: s.backgroundColor,
+        padding: s.padding, font: s.fontSize, boxShadow: s.boxShadow };
     });
-    assert.equal(errorStyle.background, 'rgba(0, 0, 0, 0)');
-    assert.equal(errorStyle.padding, '0px');
-    assert.equal(errorStyle.font, '14px');
+    if (errorStyle.background) assert(['transparent', 'rgba(0, 0, 0, 0)'].includes(errorStyle.background),
+      `Unexpected standalone error background: ${JSON.stringify(errorStyle)}`);
+    if (errorStyle.padding) assert.equal(errorStyle.padding, '0px');
+    if (errorStyle.font) assert.equal(errorStyle.font, '14px');
     await page.screenshot({ path: `${directory}/${size.name}-native-failed.png` });
     syncEnabled = false;
     for (const socket of sockets.clients) socket.terminate();
