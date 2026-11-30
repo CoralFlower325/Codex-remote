@@ -7,7 +7,7 @@ Cloudflare 凭据，也不代理聊天、认证、终端或其他私有内容。
 
 ## 安装管理器 0.3.2
 
-Remote 仍为 0.3.1，管理器热修复使用独立、非 latest 的
+Remote 运行时更新使用 `v0.3.2`，管理器安装包继续使用独立、非 latest 的
 `manager-v0.3.2` Release，避免 Remote 把管理器版本误判成新版 Remote。
 
 | 系统 | 官方下载 |
@@ -30,7 +30,7 @@ Remote 仍为 0.3.1，管理器热修复使用独立、非 latest 的
 管理器 0.3.2 将本机检测与修复从公网探测中解耦，并增加用户确认后的
 Codex 重启恢复入口。普通启动和 Codex++ 启动都不会被后台自动关闭；
 只有用户点击“重启 Codex 并恢复”后才会重启，且仅使用本机回环调试参数。
-Remote 0.3.1 未改动，运行包仍位于 `v0.3.1`。
+Remote 0.3.2 已发布，运行包位于 `v0.3.2`；管理器仍为 0.3.2。
 运行包 Ed25519 清单签名已启用，与仍暂停的 AU 和 macOS 应用签名分别管理。
 
 English: install manager 0.3.2 manually over the old app, reopen it and select the same
@@ -85,6 +85,13 @@ Remote 0.2.16 与管理器 0.2.2 不再将已等于目标版本的文件误判�
 详见[管理器](desktop-manager.zh-CN.md)与[网页后端更新](web-backend-update.md)。
 
 ## 维护分发服务
+
+2026-11-30 已完成 Remote **0.3.2** / manager **0.3.2** 的 Release 与分发收尾。
+正式标签与 Release 为 `v0.3.2`；Runtime Packages `46345220859` 双平台通过，
+四个签名运行包附件均已上传。下载 Worker 版本
+`4400d94a-abdd-44a8-b40e-8d8c785f3565` 已部署，`/releases/latest` 返回
+`v0.3.2`；五个附件的完整下载大小和 SHA-256 均与 Release 元数据一致。
+管理器安装包同时作为 `v0.3.2` 附件提供；管理器代码未改版。
 
 2026-11-24 已完成 Remote **0.2.44** / manager **0.2.10** 的发布、Windows
 升级与分发收尾。正式标签和 Release 为 `v0.2.44`；PR #47、#48、#49 全绿，
