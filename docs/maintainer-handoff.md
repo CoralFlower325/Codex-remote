@@ -1,6 +1,6 @@
 # Maintainer Handoff
 
-Last reconciled: 2026-11-26.
+Last reconciled: 2026-11-30.
 
 ## Authority
 
@@ -15,15 +15,25 @@ and operating limits. The [documentation index](README.md) separates these from
 historical evidence. Dated acceptance records retain
 their original scope and do not establish current physical-device performance.
 
-The current published release is Remote **0.3.2** / manager **0.3.2**. Version
-**0.3.0 is withdrawn**: its global `CODEX_CLI_PATH` adapter intercepted Codex
-Desktop's own CLI startup, caused a `policy-read` protocol failure and surfaced
-as "unable to load organization settings". The 0.3.1 source removes that adapter
-and restores the previously accepted Desktop bridge. Windows Desktop does not
-use the official local App Server daemon, so do not reintroduce global CLI,
-`PATH`, launcher or environment mutation as a sharing mechanism.
-Remote **0.2.44** / manager **0.2.10**, tag `v0.2.44`, remains the last fully
-verified published pairing.
+The current published release is Remote **0.3.2** / manager **0.3.2**.
+See the [Remote release](https://github.com/CoralFlower325/Codex-remote/releases/tag/v0.3.2)
+and the [independent manager release](https://github.com/CoralFlower325/Codex-remote/releases/tag/manager-v0.3.2).
+Remote 0.3.2 inherits Desktop model settings for new chats. The
+[0.3.2 release acceptance](remote-0.3.2-release-acceptance.md) records source CI,
+signed runtime packages and download distribution. Live Remote 0.3.2 host,
+web-origin and device acceptance are separate from the published release.
+The [manager acceptance](desktop-manager-acceptance.md#manager-032-fast-recovery)
+records manager 0.3.2 on the previous Remote 0.3.1 host baseline.
+
+Remote **0.3.0 was withdrawn** after its global `CODEX_CLI_PATH` adapter
+broke Codex Desktop's `policy-read` handshake. The
+[0.3.1 safety acceptance](remote-0.3.1-safety-acceptance.md) records the removal
+of the adapter and restoration of the Desktop bridge, including the Windows host
+and its public entries. Do not reintroduce global CLI, `PATH`, launcher or
+environment mutation as a sharing mechanism.
+
+The earlier [Remote 0.2.44 release acceptance](remote-0.2.44-release-acceptance.md)
+records that version's publication, distribution and installation receipts.
 Remote **0.2.44** returns a failed HTTP/SSE fallback to WebSocket, clears stale
 route preferences after WebSocket synchronization and gives cloudflared 20
 seconds to recover before rebuilding a tunnel whose edges are all unavailable.
@@ -31,10 +41,7 @@ Manager **0.3.2** separates fast local status and repair from background public
 probes, caches repeated read-only service/tunnel observations, and adds an explicit
 trusted Codex restart that supplies only the loopback debugging arguments. It never
 terminates a directly launched Codex automatically; a Codex++ instance that already
-exposes a debug port reconnects without a prompt. Manager **0.3.1** restored the
-previously accepted Desktop health diagnostics after the withdrawn 0.3.0 adapter. The
-[0.2.44 release acceptance](remote-0.2.44-release-acceptance.md) owns this
-batch's publication, distribution and installation receipts.
+exposes a debug port reconnects without a prompt.
 
 The 2026-11-24 Windows closeout upgraded the live installation from 0.2.43 to
 0.2.44 through the standard signed runtime transaction. Update task

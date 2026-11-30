@@ -11,8 +11,9 @@
 “验证与边界”排列。历史页首提供最新正式版入口，历史变更、源码、附件和验证
 仍描述该次发布，不改写为当前功能或当前验收。
 
-Remote 与管理器独立计版。当前版本为 Remote 0.3.1 / manager 0.3.2；
-0.3.0 因全局 CLI 环境劫持导致 Codex Desktop 策略读取异常，已撤回。
+Remote 与管理器独立计版。Remote 正式版见[最新稳定版](https://github.com/CoralFlower325/Codex-remote/releases/latest)，
+管理器安装包及其来源见[更新下载与分发](update-downloads.md)。
+0.3.0 因全局 CLI 适配层导致 Codex Desktop 策略读取异常，已撤回。
 历史管理器 0.2.9 安装包继续保留在
 [v0.2.31](https://github.com/CoralFlower325/Codex-remote/releases/tag/v0.2.31)。
 Remote 0.2.12 当时沿用 v0.2.10 的管理器 0.2.1，没有重打包；历史附件继续保留。
