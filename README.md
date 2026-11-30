@@ -54,8 +54,8 @@ Mobile attachment and conversation-index controls use 24px sizing; model control
 
 | Component | Stable release | Use |
 | --- | --- | --- |
-| Remote | [0.3.2 release](https://github.com/CoralFlower325/Codex-remote/releases/tag/v0.3.2) | Signed Windows x64 and macOS Apple Silicon runtime packages for updating an existing Remote installation |
-| Desktop Manager (optional) | [0.3.2 manager release](https://github.com/CoralFlower325/Codex-remote/releases/tag/manager-v0.3.2) | Windows x64 installer and macOS Apple Silicon DMG and ZIP |
+| Remote | [Remote **0.3.2**](https://github.com/CoralFlower325/Codex-remote/releases/tag/v0.3.2) | Signed Windows x64 and macOS Apple Silicon runtime packages for updating an existing Remote installation |
+| Desktop Manager (optional) | [Desktop manager **0.3.2**](https://github.com/CoralFlower325/Codex-remote/releases/tag/manager-v0.3.2) | Windows x64 installer and macOS Apple Silicon DMG and ZIP |
 
 For a first-time source installation, follow the steps below. For an existing installation,
 see [downloads and updates](docs/update-downloads.md). The two components update

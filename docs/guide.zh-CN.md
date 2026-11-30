@@ -8,7 +8,7 @@ Remote 保留切换会话时的待发图片与技能草稿，输入框上方提�
 Remote 将晚到的原生事件留在所属轮次，随后原生读取校准不重复条目，
 保留消息内容和原生时间锚点。
 详见[原生聊天顺序](native-history-order.md)。
-Remote 运行包与管理器安装包分别发布，见[更新与下载指南](update-downloads.md)。
+Remote 0.3.2 配套管理器 0.3.2；运行包与管理器安装包分别发布，见[更新与下载指南](update-downloads.md)。
 0.3.0 的全局 CLI 适配层会影响 Codex Desktop 启动，该版已撤回。
 管理器自更新仍暂停，见 [0.2.0AU 开发断点](manager-self-update-checkpoints.md)。
 

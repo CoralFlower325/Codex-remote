@@ -15,8 +15,9 @@ and operating limits. The [documentation index](README.md) separates these from
 historical evidence. Dated acceptance records retain
 their original scope and do not establish current physical-device performance.
 
-The current published components are [Remote **0.3.2**](https://github.com/CoralFlower325/Codex-remote/releases/tag/v0.3.2)
-and [manager **0.3.2**](https://github.com/CoralFlower325/Codex-remote/releases/tag/manager-v0.3.2).
+The current published release is Remote **0.3.2** / manager **0.3.2**.
+See the [Remote release](https://github.com/CoralFlower325/Codex-remote/releases/tag/v0.3.2)
+and the [independent manager release](https://github.com/CoralFlower325/Codex-remote/releases/tag/manager-v0.3.2).
 Remote 0.3.2 inherits Desktop model settings for new chats. The
 [0.3.2 release acceptance](remote-0.3.2-release-acceptance.md) records source CI,
 signed runtime packages and download distribution. Live Remote 0.3.2 host,

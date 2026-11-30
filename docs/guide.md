@@ -11,8 +11,8 @@ See [composer and spacing acceptance](composer-layout-acceptance.md).
 Remote keeps late native events inside their owning turn and reconciles
 subsequent native reads without duplicates, preserving message content and time
 anchors. See [native history ordering](native-history-order.md).
-See [downloads and updates](update-downloads.md) for the separately released
-Remote runtime and manager installers. Version 0.3.0 was withdrawn because its
+Remote 0.3.2 pairs with manager 0.3.2. See [downloads and updates](update-downloads.md)
+for the separately released runtime and manager installers. Version 0.3.0 was withdrawn because its
 global CLI adapter could break Codex Desktop startup. Manager self-update remains
 paused; see [the 0.2.0AU checkpoint](manager-self-update-checkpoints.md).
 
