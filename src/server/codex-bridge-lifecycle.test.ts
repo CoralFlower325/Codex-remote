@@ -76,6 +76,8 @@ describe('Desktop-owned backend lifecycle', () => {
     const events: string[] = [];
     bridge.on('status', status => statuses.push(status));
     bridge.on('event', event => events.push(event.method));
+    const gap = vi.fn();
+    bridge.on('source-gap', gap);
     desktopBridge.emit('disconnected');
     expect(bridge.getStatus()).toBe('ready');
     await vi.advanceTimersByTimeAsync(100);
@@ -85,6 +87,7 @@ describe('Desktop-owned backend lifecycle', () => {
     expect(bridge.getStatus()).toBe('ready');
     expect(statuses).toEqual([]);
     expect(events).not.toContain('remote/connected');
+    expect(gap).toHaveBeenCalledExactlyOnceWith(2);
     expect(spawn).not.toHaveBeenCalled();
   });
 

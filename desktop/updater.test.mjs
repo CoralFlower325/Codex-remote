@@ -20,12 +20,13 @@ afterEach(async () => {
   vi.unstubAllEnvs();
   for (const root of temporary.splice(0)) await fs.rm(root, { recursive: true, force: true });
 });
+import { releaseAssets } from './fixtures/release-assets.mjs';
 describe('release selection', () => {
   it('compares numeric stable versions and treats same/newer installs as current', async () => {
     expect(compareVersions('0.1.10', 'v0.1.9')).toBe(1);
     expect(compareVersions('0.1.10', 'v0.1.10')).toBe(0);
     expect(() => compareVersions('../main', '0.1.9')).toThrow();
-    const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ tag_name: 'v0.1.10', body: 'Summary' }) });
+    const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ tag_name: 'v0.1.10', body: 'Summary', assets: releaseAssets('0.1.10') }) });
     expect((await latestRelease('0.1.10', fetcher)).available).toBe(false);
     expect((await latestRelease('0.1.11', fetcher)).available).toBe(false);
     expect((await latestRelease('0.1.9', fetcher)).notes).toBe('Summary');

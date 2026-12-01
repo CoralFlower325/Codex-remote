@@ -15,10 +15,7 @@ interface DebugTarget {
 
 export interface DesktopWindowStatus {
   available: boolean;
-  title: string | null;
-  url: string | null;
   composerFound: boolean;
-  composerText: string;
 }
 
 interface Pending {
@@ -313,14 +310,10 @@ export class DesktopBridge extends EventEmitter {
 
   async getStatus(): Promise<DesktopWindowStatus> {
     if (!await this.connect()) {
-      return { available: false, title: null, url: null, composerFound: false, composerText: '' };
+      return { available: false, composerFound: false };
     }
-    const state = await this.evaluate(`(() => {
-      const composer = document.querySelector('[role="textbox"]');
-      return { title: document.title, url: location.href, composerFound: Boolean(composer),
-        composerText: composer?.innerText || '' };
-    })()`);
-    return { available: true, ...state };
+    const found = await this.evaluate(`Boolean(document.querySelector('[role="textbox"]'))`);
+    return { available: true, composerFound: found === true };
   }
 
   shutdown(): void {

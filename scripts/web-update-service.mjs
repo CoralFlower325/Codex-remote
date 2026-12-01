@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { run } from '../desktop/process.mjs';
 import { probe, portListening } from '../desktop/controller.mjs';
 
+import { verifyRunningBuild } from '../desktop/runtime-build.mjs';
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 export function serviceCommand(root, action, platform = process.platform) {
   if (!['Status', 'Start', 'Stop'].includes(action)) throw new Error('未知服务操作。');
@@ -41,12 +43,15 @@ export function serviceControls(info, requireDesktop, execute = run) {
       if (await portListening(info.localUrl)) throw new Error('后端端口仍被占用，已停止启动。');
       await service(info.root, 'Start', execute);
     },
-    async verify() {
+    async verify(expected) {
       for (let i = 0; i < 30; i++) {
         const state = await service(info.root, 'Status', execute);
         const result = await probe(`${info.localUrl}/health`);
-        if (state.running && result.body?.ok === true && result.body.passwordConfigured === true &&
-          (!requireDesktop || result.body.codex === 'ready' && result.body.transport === 'desktop')) return;
+        if (state.installed && state.enabled && !state.conflict && state.running && result.body?.ok === true &&
+            result.body.passwordConfigured === true && (!requireDesktop || result.body.codex === 'ready' && result.body.transport === 'desktop')) {
+          await verifyRunningBuild(info.localUrl, expected);
+          return;
+        }
         await new Promise(resolve => setTimeout(resolve, 1000));
       }
       throw new Error('更新后的 Remote 健康检查未通过。');

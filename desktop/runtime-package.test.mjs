@@ -79,9 +79,15 @@ describe('prebuilt runtime packages', () => {
     const item = await prepareUpdate(root, release, (_title, state) => progress.push(state), execute, { fetcher, trustedKeys });
     expect(item.mode).toBe('runtime');
     const start = vi.fn();
-    const result = await installUpdate(item, { stop: vi.fn(), start, verify: vi.fn(), isRunning: async () => false });
+    const stop = async () => {
+      const [saved] = (await fs.readdir(path.join(root, 'output'))).filter(name => name.startsWith('manager-backup-'));
+      expect(await fs.readFile(path.join(root, 'output', saved, 'prepared-dependencies/dependency/index.js'), 'utf8')).toBe('new dependency');
+      expect(await fs.readFile(path.join(root, 'node_modules/working.txt'), 'utf8')).toBe('old dependency');
+    };
+    const result = await installUpdate(item, { stop, start, verify: vi.fn(), isRunning: async () => false });
     expect(result.mode).toBe('runtime');
     expect(start).not.toHaveBeenCalled();
+    expect(fetcher.mock.calls.map(([url]) => url.split('.').at(-1))).toEqual(['json', 'gz']);
     expect(execute.mock.calls.filter(([, args]) => args[0] === 'scripts/check-runtime.mjs')).toHaveLength(1);
     expect(execute.mock.calls.some(([command, args]) =>
       command === 'git' || command === 'npm' || args[0] === 'npm')).toBe(false);
@@ -109,7 +115,7 @@ describe('prebuilt runtime packages', () => {
     });
     await expect(prepareUpdate(root, release, () => {}, execute, { fetcher, trustedKeys })).rejects.toThrow('尚未安装');
     expect(execute).toHaveBeenCalledOnce();
-    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher).toHaveBeenCalledOnce();
     expect(await fs.readFile(path.join(root, 'src/custom.ts'), 'utf8')).toBe('local customization');
   });
   it('installs a runtime after a source file was already synchronized to the target', async () => {

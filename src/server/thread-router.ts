@@ -4,6 +4,8 @@ import type { WorkspaceSnapshots } from './workspace-snapshots.js';
 import type { PushNotifications } from './push-notifications.js';
 import type { LocalImages } from './local-images.js';
 import { permissionProfileId, type PermissionProfile, type PermissionSettings } from '../shared/permissions.js';
+import { desktopModelDefaultsFromConfig, type ProjectSettingsResponse } from '../shared/project-settings.js';
+import { readBoundedPages } from '../shared/catalog.js';
 import { isTaskThread } from '../shared/thread-source.js';
 import { readConversationHistoryPage, readThreadHistoryAround, readThreadHistoryPage, readThreadOutline,
   readThreadHistoryFromItem } from './thread-history.js';
@@ -144,37 +146,25 @@ export function threadRouter({ requireAuth, codexBridge, workspaceSnapshots,
     requireAuth,
     asyncRoute(async (req, res) => {
       const cwd = typeof req.query.cwd === 'string' && req.query.cwd ? req.query.cwd : config.codexWorkdir;
-      const profiles: PermissionProfile[] = [];
-      let cursor: string | null = null;
-      do {
-        const result = await codexBridge.request('permissionProfile/list', { cwd, limit: 100, ...(cursor ? { cursor } : {}) }) as {
-          data: PermissionProfile[]; nextCursor?: string | null;
-        };
-        profiles.push(...result.data.filter((profile) => profile.allowed));
-        cursor = result.nextCursor ?? null;
-      } while (cursor);
+      const entries = await readBoundedPages<PermissionProfile>(50, cursor =>
+        codexBridge.request('permissionProfile/list', { cwd, limit: 100, ...(cursor ? { cursor } : {}) }));
+      const denied = new Set(entries.filter(profile => profile?.allowed !== true).map(profile => profile?.id));
+      const profiles = [...new Map(entries.filter(profile => profile?.allowed === true && typeof profile.id === 'string' &&
+        profile.id && !denied.has(profile.id)).map(({ id, allowed, description }) =>
+        [id, { id, allowed, ...(typeof description === 'string' || description === null ? { description } : {}) }])).values()];
       const result = await codexBridge.request('config/read', { cwd, includeLayers: false }) as {
         config: PermissionSettings & { model?: unknown; model_reasoning_effort?: unknown };
       };
       const defaultProfile = permissionProfileId(result.config);
-      const defaults = {
-        model: boundedConfigString(result.config.model),
-        reasoningEffort: boundedConfigString(result.config.model_reasoning_effort)
-      };
+      const defaults = desktopModelDefaultsFromConfig(result.config);
       res.setHeader('Cache-Control', 'no-store');
       res.json({
         data: profiles,
         defaultProfile: profiles.some((profile) => profile.id === defaultProfile) ? defaultProfile : null,
         defaults
-      });
+      } satisfies ProjectSettingsResponse);
     })
   );
 
   return app;
-}
-
-function boundedConfigString(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const text = value.trim();
-  return text && text.length <= 256 ? text : null;
 }

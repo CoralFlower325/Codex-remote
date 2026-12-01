@@ -7,7 +7,7 @@ import type { ClientRpcMethod, ServerMessage } from '../shared/protocol';
 import { projectTurnTiming, runtimeTurnError, type TurnTiming } from '../shared/turn-timing';
 import { nativeRpcErrorMessage } from '../shared/native-error';
 import type { OutlineTurn } from '../shared/thread-outline';
-import { permissionProfileId, permissionProfileUpdate, type PermissionProfile, type PermissionSettings } from '../shared/permissions';
+import { permissionProfileId, permissionProfileUpdate, type PermissionSettings } from '../shared/permissions';
 import { api, HttpError, isAbortedRequest, ReadRequests } from './api';
 import { beginForegroundRead, constrainedNetwork, prioritizeInteraction, yieldToInteraction } from './background-work';
 import { readDeviceWorkspace, saveDeviceWorkspace, readDeviceChat, saveDeviceChat, removeDeviceChat } from './device-snapshots';
@@ -27,7 +27,8 @@ import type { WorkspaceBootstrap } from './types';
 import type { CollaborationMode, ComposerAttachment, ContextUsage, McpStatus, ReviewTarget, SkillInfo, SkillsResult } from './types';
 import { turnInput } from './slash-commands';
 import type { QueuedSubmission } from './queued-messages';
-import { loadedOutline, mergeOutlineTurns } from './thread-navigation';
+import { maySaveLatestDeviceWindow } from './latest-device-window';
+import { LoadedOutlineProjection, mergeOutlineTurns } from './thread-navigation';
 import type { ChatEventListener, ChatTransport } from './chat-transport';
 import { isTaskThread } from '../shared/thread-source';
 import { EarlierPageChain, HistoryPrefetch, invalidateAfterCompaction, prepareHistoryPage } from './history-prefetch';
@@ -38,16 +39,12 @@ import { parseThreadGoal, goalUpdateParams, type GoalUpdate } from './goal';
 import { replaceInterruptedMessage, type UserMessage } from './message-edit';
 import { useErrorNotices } from './error-notices';
 import { clearActionIntents } from './action-intents';
-import { clearComposerDraftContext } from './composer-drafts';
 import { applyHistoryWindow, historyPageQuery } from './history-window-controller';
 import { HISTORY_WINDOW_LIMIT } from './history-window';
 import type { CreateThreadOptions, RemoteController, ThreadSettingsPatch } from './remote-contracts';
 import { RemoteRequestRegistry } from './remote-request-registry';
-import {
-  DesktopModelDefaults,
-  EMPTY_DESKTOP_MODEL_DEFAULTS,
-  desktopModelDefaultsFromConfig
-} from './new-thread-defaults';
+import type { ProjectSettingsResponse } from '../shared/project-settings';
+import { noPermissions, readingPermissions, receivedPermissions } from './project-settings';
 
 interface PendingServerResponse {
   resolve: () => void;
@@ -72,10 +69,7 @@ export function useRemote({
   const [connected, setConnected] = useState(false);
   const [connectionError, setConnectionError] = useState(false);
   const [bridgeStatus, setBridgeStatus] = useState<BridgeStatus>({ status: 'offline' });
-  const [permissionProfiles, setPermissionProfiles] = useState<PermissionProfile[]>([]);
-  const [defaultPermissionProfile, setDefaultPermissionProfile] = useState<string | null>(null);
-  const [desktopModelDefaults, setDesktopModelDefaults] = useState<DesktopModelDefaults>(EMPTY_DESKTOP_MODEL_DEFAULTS);
-  const [desktopModelDefaultsLoading, setDesktopModelDefaultsLoading] = useState(false);
+  const [permissions, setPermissions] = useState(noPermissions);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [selectionRevision, setSelectionRevision] = useState(0);
   const [activeTurnId, setActiveTurnId] = useState<string | null>(null);
@@ -91,6 +85,7 @@ export function useRemote({
   const [viewingHistory, setViewingHistory] = useState(false);
   const [loadingLaterHistory, setLoadingLaterHistory] = useState(false);
   const [revealingHistory, setRevealingHistory] = useState(false);
+  const loadedOutline = useMemo(() => new LoadedOutlineProjection(), [activeThreadId]);
   const [outlineTurns, setOutlineTurns] = useState<OutlineTurn[]>([]);
   const [outlineError, setOutlineError] = useState<string | null>(null);
   const [questionCounts, setQuestionCounts] = useState<Record<string, number>>({});
@@ -208,7 +203,7 @@ export function useRemote({
   verifiedThreadRef.current = verifiedThreadId;
   timedThreadRef.current = timedThreadId;
   historySnapshotRef.current = historySnapshot;
-  authExpiredRef.current = () => { clearComposerDraftContext(); clearActionIntents(); onAuthExpired?.(); };
+  authExpiredRef.current = () => { clearActionIntents(); onAuthExpired?.(); };
 
   useEffect(() => {
     if (!activeThreadId || activeThread?.id === activeThreadId) return;
@@ -216,10 +211,14 @@ export function useRemote({
     if (listed) setActiveThread(provisionalThread(listed));
   }, [activeThreadId, activeThread?.id, threads]);
 
+  const queueGuideRef = useRef(false);
   const rpc = useCallback(<T,>(method: ClientRpcMethod, params: unknown = {}): Promise<T> => {
     const socket = socketRef.current;
     if (!socket || socket.readyState !== WebSocket.OPEN) {
       return Promise.reject(new Error('Remote connection is not ready.'));
+    }
+    if (method === 'remote/queue/steer' && !queueGuideRef.current) {
+      return Promise.reject(new Error('当前主机尚未支持安全引导待发消息，请先更新主机。消息未发送。'));
     }
     return requestRegistryRef.current.request<T>(socket, method, params);
   }, []);
@@ -264,21 +263,15 @@ export function useRemote({
     const query = new URLSearchParams(cwd ? { cwd } : {});
     const path = `/api/permissions?${query}`;
     if (!permissionRequestsRef.current.has(path)) permissionRequestsRef.current.cancel();
-    setDesktopModelDefaultsLoading(true);
+    setPermissions(previous => readingPermissions(previous, cwd));
     try {
-      const result = await permissionRequestsRef.current.get<{
-        data: PermissionProfile[];
-        defaultProfile: string | null;
-        defaults?: unknown;
-      }>(path);
-      if (version !== permissionRequestVersionRef.current) return;
-      setPermissionProfiles(result.data);
-      setDefaultPermissionProfile(result.defaultProfile);
-      setDesktopModelDefaults(desktopModelDefaultsFromConfig(result.defaults));
+      const result = await permissionRequestsRef.current.get<ProjectSettingsResponse>(path);
+      if (version === permissionRequestVersionRef.current) setPermissions(receivedPermissions(result, cwd));
     } catch (error) {
+      if (error instanceof HttpError && error.status === 401) { authExpiredRef.current?.(); return; }
+      if (version !== permissionRequestVersionRef.current) return;
+      setPermissions(previous => ({ ...previous, desktopModelDefaultsLoading: false }));
       if (!isAbortedRequest(error)) throw error;
-    } finally {
-      if (version === permissionRequestVersionRef.current) setDesktopModelDefaultsLoading(false);
     }
   }, []);
 
@@ -998,10 +991,16 @@ export function useRemote({
   }, [authenticated, showArchived, threads, projects]);
 
   useEffect(() => {
-    if (!authenticated || !activeThread || activeThread.id !== verifiedThreadId ||
-      activeThread.id !== timedThreadId || showArchived) return;
+    if (!authenticated || !activeThread || showArchived) return;
+    const selection = selectionVersionRef.current;
+    const canSave = () => maySaveLatestDeviceWindow(activeThread.id, selection, {
+      selection: selectionVersionRef.current, active: activeThreadRef.current, verified: verifiedThreadRef.current,
+      timed: timedThreadRef.current, viewingHistory: viewingHistoryRef.current,
+      newerCursor: newerHistoryCursorRef.current, provisional: historySnapshotRef.current
+    });
+    if (!canSave()) return;
     const timer = window.setTimeout(() => {
-      if (activeThreadRef.current !== activeThread.id || verifiedThreadRef.current !== activeThread.id) return;
+      if (!canSave()) return;
       void saveDeviceChat(activeThread, {
         items: items.slice(-40).map(item => ({
           item, turnId: item.turnId ?? '', startedAtMs: item.startedAtMs ?? null, completedAtMs: item.completedAtMs ?? null
@@ -1010,11 +1009,13 @@ export function useRemote({
       });
     }, 700);
     return () => window.clearTimeout(timer);
-  }, [authenticated, activeThread, verifiedThreadId, timedThreadId, showArchived, items, turnTimings, activeTurnId]);
+  }, [authenticated, activeThread, verifiedThreadId, timedThreadId, showArchived, items, turnTimings, activeTurnId,
+    viewingHistory, hasNewerHistory, historySnapshot, selectionRevision]);
 
   useEffect(() => {
-    setOutlineTurns(current => mergeOutlineTurns(current, loadedOutline(items, turnTimings)));
-  }, [items, turnTimings]);
+    const changed = loadedOutline.update(items, turnTimings);
+    if (changed.length) setOutlineTurns(current => mergeOutlineTurns(current, changed));
+  }, [items, turnTimings, loadedOutline]);
 
   useEffect(() => {
     if (!authenticated || !activeThreadId || showArchived || newThreadsRef.current.has(activeThreadId)) {
@@ -1053,7 +1054,8 @@ export function useRemote({
         const page: { turns: OutlineTurn[]; nextCursor: string | null } = await api(
           `/api/thread/outline?${query}`, { cache: 'no-store', signal: controller.signal });
         if (controller.signal.aborted || threadId !== activeThreadRef.current) return null;
-        setOutlineTurns(current => mergeOutlineTurns(current, page.turns, true));
+        const loaded = loadedOutline.overlay(page.turns);
+        setOutlineTurns(current => mergeOutlineTurns(mergeOutlineTurns(current, page.turns, true), loaded));
         setTurnTimings(current => {
           const next = { ...current };
           for (const { messages: _messages, ...timing } of page.turns) {
@@ -1085,7 +1087,7 @@ export function useRemote({
       } while (cursor);
     })().catch(failed);
     return () => { controller.abort(); outlineRefreshRef.current = null; };
-  }, [activeThreadId]);
+  }, [activeThreadId, loadedOutline]);
 
   const closeThread = useCallback(() => {
     editSelectionRef.current += 1;
@@ -1485,15 +1487,17 @@ export function useRemote({
         optimistic: 'sending'
       };
       insertOptimisticUserMessage(optimistic);
+      let receipt: { cleanup: string };
       try {
-        await rpc('turn/steer', {
-          threadId, expectedTurnId: turnId,
+        receipt = await rpc('remote/queue/steer', {
+          threadId, queuedSubmissionId: message.id, expectedTurnId: turnId,
           clientUserMessageId: message.clientUserMessageId, input: message.input
         });
       } catch (error) {
         removeOptimisticUserMessage(message.clientUserMessageId);
         throw error;
       }
+      if (receipt.cleanup !== 'confirmed') throw new Error('引导已提交，但待发项未确认移除。Remote 已暂停这条消息，请在 Desktop 核对。');
     },
     [rpc]
   );
@@ -1705,6 +1709,7 @@ export function useRemote({
         outlineRefreshRef.current?.();
       },
       onDisconnect: (error) => {
+        queueGuideRef.current = false;
         if ('status' in error && error.status === 401) { authExpiredRef.current?.(); return; }
         setConnected(false);
         setConnectionError(true);
@@ -1801,6 +1806,7 @@ export function useRemote({
       if (message.sequence <= replayCursorRef.current.sequence) return;
       replayCursorRef.current.sequence = message.sequence;
     }
+    if (message.type === 'hello') { queueGuideRef.current = message.queueGuide === true; return; }
     if (message.type === 'rpc.result') {
       requestRegistryRef.current.resolve(message.id, message.result);
       return;
@@ -1907,6 +1913,7 @@ export function useRemote({
       const usage = params.tokenUsage as ContextUsage | undefined;
       if (threadId && usage) setTokenUsage((current) => ({ ...current, [threadId]: usage }));
     }
+    if (method === 'remote/sourceGap') { refreshActiveHistory(); return; }
     if (method === 'remote/connected') {
       scheduleThreadRefresh();
       refreshActiveHistory();
@@ -2136,10 +2143,7 @@ export function useRemote({
     threads,
     threadsLoading,
     models,
-    permissionProfiles,
-    defaultPermissionProfile,
-    desktopModelDefaults,
-    desktopModelDefaultsLoading,
+    ...permissions,
     refreshPermissions,
     projects,
     activeThreadId,

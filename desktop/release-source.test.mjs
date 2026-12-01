@@ -6,6 +6,8 @@ import { assetEndpoints, distributionOrigin, releaseEndpoints } from './release-
 import { latestRelease } from './release.mjs';
 import { downloadAsset, sha256 } from './runtime-package.mjs';
 
+import { releaseAssets } from './fixtures/release-assets.mjs';
+
 const roots = [];
 afterEach(async () => {
   for (const root of roots.splice(0)) await fs.rm(root, { recursive: true, force: true });
@@ -20,7 +22,7 @@ const name = 'codex-remote-runtime-0.2.9-darwin-arm64.tar.gz';
 const official = `https://github.com/CoralFlower325/Codex-remote/releases/download/v0.2.9/${name}`;
 const mirror = `${distributionOrigin}/releases/download/v0.2.9/${name}`;
 const asset = { name, browser_download_url: official, size: bytes.length, digest: `sha256:${sha256(bytes)}` };
-const metadata = () => ({ tag_name: 'v0.2.9', body: 'release notes', assets: [asset] });
+const metadata = () => ({ tag_name: 'v0.2.9', body: 'release notes', assets: releaseAssets('0.2.9').map(entry => entry.name === name ? asset : entry) });
 
 describe('fixed release distribution sources', () => {
   it('uses exactly the configured distribution and official repository', () => {
@@ -53,10 +55,18 @@ describe('fixed release distribution sources', () => {
 });
 
 describe('release metadata fallback', () => {
+  it('does not offer a different platform, partial upload or mismatched asset URL', async () => {
+    for (const assets of [[], metadata().assets.slice(2), metadata().assets.slice(0, 1),
+      metadata().assets.map(item => ({ ...item, browser_download_url: item.browser_download_url.replace('/v0.2.9/', '/v0.2.8/') }))]) {
+      const fetcher = vi.fn(async () => Response.json({ ...metadata(), assets }));
+      await expect(latestRelease('0.2.7', fetcher, 'win32', 'x64')).rejects.toThrow('尚未发布完整');
+      expect(fetcher.mock.calls.map(([url]) => url)).toEqual(releaseEndpoints);
+    }
+  });
   it('uses the mirror once when valid and retains the official asset metadata', async () => {
     const fetcher = vi.fn(async () => Response.json(metadata()));
     const result = await latestRelease('0.2.7', fetcher);
-    expect(result).toMatchObject({ version: '0.2.9', available: true, assets: [asset] });
+    expect(result).toMatchObject({ version: '0.2.9', available: true, assets: metadata().assets });
     expect(fetcher).toHaveBeenCalledOnce();
     expect(fetcher.mock.calls[0][0]).toBe(releaseEndpoints[0]);
     expect(fetcher.mock.calls[0][1]).toMatchObject({

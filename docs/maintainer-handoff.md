@@ -1,6 +1,6 @@
 # Maintainer Handoff
 
-Last reconciled: 2026-11-30.
+Last reconciled: 2026-12-01.
 
 ## Authority
 
@@ -14,6 +14,12 @@ The [README overviews](../README.md) introduce the product; the
 and operating limits. The [documentation index](README.md) separates these from
 historical evidence. Dated acceptance records retain
 their original scope and do not establish current physical-device performance.
+
+The 0.3.3 source batch changes project settings, queue steering, history navigation,
+draft privacy and host updates. See the [continuity checks](continuity-acceptance.md)
+for the baseline, reproduction steps and device coverage. Before rolling back to
+0.3.2, reconcile any held queue item in Desktop: the older dispatcher does not
+understand the new hold marker.
 
 The current published release is Remote **0.3.2** / manager **0.3.2**.
 See the [Remote release](https://github.com/CoralFlower325/Codex-remote/releases/tag/v0.3.2)

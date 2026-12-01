@@ -33,6 +33,8 @@ is selected. Open the composer's model settings to see the inherited values.
 Overrides apply to the new chat you are starting; existing chats keep their own
 settings. See [models, permissions, and state](docs/guide.md#models-permissions-and-state).
 
+Long chats keep your place while new replies arrive. The conversation outline supports keyboard navigation, and returning to the latest message restores the live view. A temporary disconnect keeps your draft. Signing out or losing authentication clears private drafts from this tab.
+
 Replies render inline and display LaTeX formulas, with horizontal scrolling for
 long equations. The formula renderer and fonts load only when needed.
 The active file preview follows host file saves while preserving reading position;

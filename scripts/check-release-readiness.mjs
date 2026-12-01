@@ -4,7 +4,7 @@ import { loadReleaseContract, validateReleaseContract } from './release-contract
 
 const allowDirty = process.argv.includes('--allow-dirty') || process.env.RELEASE_ALLOW_DIRTY === '1';
 const expectedVersion = process.env.GITHUB_REF_TYPE === 'tag' ||
-  /^v\d+\.\d+\.\d+$/.test(process.env.GITHUB_REF_NAME ?? '')
+  /^(?:manager-)?v\d+\.\d+\.\d+$/.test(process.env.GITHUB_REF_NAME ?? '')
   ? process.env.GITHUB_REF_NAME : undefined;
 const state = await loadReleaseContract();
 const failures = validateReleaseContract(state, expectedVersion);

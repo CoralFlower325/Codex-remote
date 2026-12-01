@@ -29,6 +29,10 @@ This map describes ownership boundaries. It does not change product behavior.
 | Publisher trust | `desktop/release-signature.mjs`, `release-keys.mjs` | `package-runtime.mjs` signs; `update-prepare.mjs` validates runtime and source fallback |
 | Bounded service output | `scripts/rotating-log.mjs` | `background-service.mjs`, Windows host and tunnel supervisor capture owned output |
 
+Project settings are parsed in `shared/project-settings.ts`; `client/project-settings.ts` selects the settings for a specific working directory. `thread-navigation.ts` projects the outline; `latest-device-window.ts` tracks which window is safe to persist for offline reopening. Authenticated drafts share the lifecycle in `client/draft-session.ts`.
+
+`server/receipt-index.ts` indexes protected-action receipts alongside their compatible files. `server/queue-coordination.ts` owns reservations across steering and removal; a lost acknowledgement leaves the item held for reconciliation. `desktop/runtime-build.mjs` identifies the running client/server build. Keep release promotion separate from build completion: the attachment workflow verifies both platform outputs, and `docs/current-releases.json` supplies the published download versions for both READMEs.
+
 Main-chat bounded history, streaming batches and selection cancellation remain
 distinct from side/subagent projections. A side tab closes its ephemeral native
 chat; closing a subagent viewer never interrupts the native child. Keep these

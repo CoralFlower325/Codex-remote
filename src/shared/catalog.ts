@@ -66,37 +66,36 @@ export async function readCompleteCatalog<T>(
   const now = options.now ?? Date.now;
   const generation = options.generation ?? (() =>
     `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
+  const items = await readBoundedPages<T>(maxPages, cursor => read(CATALOG_METHOD[kind], {
+    limit: CATALOG_LIMIT[kind],
+    ...(kind === 'models' ? { includeHidden: false } : {}),
+    ...(cursor ? { cursor } : {})
+  }), item => catalogItemKey(kind, item));
+  return { data: items, nextCursor: null, complete: true, generation: generation(), fetchedAt: now() };
+}
+
+export async function readBoundedPages<T>(
+  maxPages: number, read: (cursor: string | null) => Promise<unknown>, keyFor?: (item: T) => string | null
+): Promise<T[]> {
   const items: T[] = [];
   const seenCursors = new Set<string>();
   const seenItems = new Set<string>();
   let cursor: string | null = null;
 
   for (let pageNumber = 0; pageNumber < maxPages; pageNumber += 1) {
-    const result = await read(CATALOG_METHOD[kind], {
-      limit: CATALOG_LIMIT[kind],
-      ...(kind === 'models' ? { includeHidden: false } : {}),
-      ...(cursor ? { cursor } : {})
-    });
+    const result = await read(cursor);
     if (!result || typeof result !== 'object' || !Array.isArray((result as CatalogPage<T>).data)) {
       throw new Error('Native catalog returned an invalid page.');
     }
     const page = result as CatalogPage<T>;
     for (const item of page.data) {
-      const key = catalogItemKey(kind, item);
+      const key = keyFor?.(item);
       if (key && seenItems.has(key)) continue;
       if (key) seenItems.add(key);
       items.push(item);
     }
     const next = typeof page.nextCursor === 'string' && page.nextCursor ? page.nextCursor : null;
-    if (!next) {
-      return {
-        data: items,
-        nextCursor: null,
-        complete: true,
-        generation: generation(),
-        fetchedAt: now()
-      };
-    }
+    if (!next) return items;
     if (seenCursors.has(next)) throw new Error('Native catalog pagination repeated a cursor.');
     seenCursors.add(next);
     cursor = next;

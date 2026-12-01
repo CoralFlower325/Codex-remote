@@ -18,17 +18,17 @@ async function write(root, name, text) {
   await fs.mkdir(path.dirname(path.join(root, name)), { recursive: true });
   await fs.writeFile(path.join(root, name), text);
 }
-async function fixture({ baseline = true, baseFiles = {}, targetFiles = {} } = {}) {
+async function fixture({ baseline = true, baseFiles = {}, targetFiles = {}, installed = '0.2.7', target = '0.2.9', retired = {} } = {}) {
   const root = await directory(), payload = await directory(), output = await directory();
   const base = {
-    'package.json': JSON.stringify({ name: 'codex-remote', version: '0.2.7' }),
+    'package.json': JSON.stringify({ name: 'codex-remote', version: installed }),
     'src/main.ts': 'export const value = 1;',
     'scripts/remote-control-windows.ps1': 'controls',
     'scripts/remote-control-macos.sh': 'controls',
     'scripts/terminal-job-windows.ps1': 'job helper',
     ...baseFiles
   };
-  const sources = { ...base, 'package.json': JSON.stringify({ name: 'codex-remote', version: '0.2.9' }),
+  const sources = { ...base, 'package.json': JSON.stringify({ name: 'codex-remote', version: target }),
     ...targetFiles };
   const bytes = { ...sources, 'dist/client/index.html': 'page',
     'dist-server/server/index.js': 'server', 'node_modules/node-pty/package.json': '{}' };
@@ -40,18 +40,18 @@ async function fixture({ baseline = true, baseFiles = {}, targetFiles = {} } = {
   const archiveBytes = await fs.readFile(filename);
   const hashes = (values) => Object.fromEntries(Object.entries(values)
     .map(([name, text]) => [name, sourceHash(Buffer.from(text))]));
-  const manifest = { format: 1, repository: 'CoralFlower325/Codex-remote', version: '0.2.9',
+  const manifest = { format: 1, repository: 'CoralFlower325/Codex-remote', version: target,
     platform: process.platform, arch: process.arch, commit: 'a'.repeat(40),
     node: runtimeNodeAbi('22.19.0', '127'),
-    sources: hashes(sources), baselines: baseline ? { '0.2.7': hashes(base) } : {},
+    sources: hashes(sources), baselines: baseline ? { [installed]: hashes(base), '0.3.0': hashes(retired) } : {},
     files: Object.fromEntries(Object.entries(bytes).map(([name, text]) => [name, {
       size: Buffer.byteLength(text), sha256: sha256(Buffer.from(text)), mode: 0o644 }])),
     archive: { size: archiveBytes.length, sha256: sha256(archiveBytes) } };
   const { signed, keys } = signedFixture(manifest);
-  const names = runtimeNames('0.2.9'), manifestBytes = Buffer.from(JSON.stringify(signed));
+  const names = runtimeNames(target), manifestBytes = Buffer.from(JSON.stringify(signed));
   const assets = [[names.manifest, manifestBytes], [names.archive, archiveBytes]].map(([name, body]) => ({
     name, size: body.length, digest: `sha256:${sha256(body)}`,
-    browser_download_url: `https://github.com/CoralFlower325/Codex-remote/releases/download/v0.2.9/${name}`
+    browser_download_url: `https://github.com/CoralFlower325/Codex-remote/releases/download/v${target}/${name}`
   }));
   const execute = vi.fn(async (command, args) => {
     if (command === 'git') throw new Error('Synthetic source preparation stop.');
@@ -65,7 +65,7 @@ async function fixture({ baseline = true, baseFiles = {}, targetFiles = {} } = {
   const states = [];
   const progress = (_message, state) => states.push(state);
   return { root, execute, fetcher, states, progress, trustedKeys: keys, manifest: signed, manifestBytes,
-    release: { tag: 'v0.2.9', version: '0.2.9', assets } };
+    release: { tag: `v${target}`, version: target, assets } };
 }
 afterEach(async () => {
   for (const root of temporary.splice(0)) await fs.rm(root, { recursive: true, force: true });
@@ -101,9 +101,24 @@ describe('runtime preparation input classification', () => {
         .rejects.toMatchObject({ cause: { message: 'Synthetic source preparation stop.' } });
       expect(await fs.readFile(path.join(item.root, relative), 'utf8')).toBe(local);
       expect(item.states.map((state) => state.detail).join('\n')).toContain(relative);
-      expect(item.fetcher).toHaveBeenCalledTimes(2);
+      expect(item.fetcher).toHaveBeenCalledOnce();
     });
 
+  it.each([false, true])('archives only a signed, unchanged withdrawn input (customized=%s)', async modified => {
+    const file = 'src/server/desktop-shim.ts';
+    const item = await fixture({ installed: '0.3.2', target: '0.3.3', retired: { [file]: 'withdrawn source' } });
+    await write(item.root, file, modified ? 'my custom source' : 'withdrawn source');
+    const next = prepareUpdate(item.root, item.release, item.progress, item.execute,
+      { fetcher: item.fetcher, trustedKeys: item.trustedKeys });
+    if (modified) await expect(next).rejects.toMatchObject({ cause: { message: 'Synthetic source preparation stop.' } });
+    else {
+      const prepared = await next;
+      temporary.push(prepared.stage);
+      expect(prepared.mode).toBe('runtime');
+      expect(prepared.plan).toContainEqual({ relative: file, remove: true, before: expect.any(String) });
+    }
+    expect(await fs.readFile(path.join(item.root, file), 'utf8')).toBe(modified ? 'my custom source' : 'withdrawn source');
+  });
   it('keeps a standard installation on runtime despite Finder and AppleDouble metadata', async () => {
     const item = await fixture();
     const metadata = ['scripts/.DS_Store', 'src/nested/._main.ts',
@@ -170,7 +185,7 @@ describe('runtime preparation input classification', () => {
       .rejects.toMatchObject({ cause: { message: 'Synthetic source preparation stop.' } });
     const details = item.states.map((state) => state.detail).join('\n');
     expect(details).toContain('0.2.7');
-    expect(item.fetcher).toHaveBeenCalledTimes(2);
+    expect(item.fetcher).toHaveBeenCalledOnce();
   });
 
   it('rejects absent signed assets without falling back to unauthenticated source or changing live files', async () => {
