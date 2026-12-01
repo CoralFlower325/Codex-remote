@@ -372,6 +372,7 @@ Runtime Packages `42759896664`、Desktop Manager `42759896184` 和
 
 Worker 仅支持 `GET`／`HEAD`，固定上游仓库为 `CoralFlower325/Codex-remote`：
 只放行最新正式版元数据，以及 Windows x64／Apple Silicon 运行包和管理器附件名。
+独立管理器下载使用 `/releases/download/manager-vX.Y.Z/Codex-Remote-Manager-X.Y.Z-平台.扩展名`；标签和文件版本须一致。原先随 Remote 标签发布的管理器保留历史路径。暂停的 AU 草稿不作为下载来源。
 不是任意 URL 代理；不支持客户端指定目标、查询参数、其他仓库或私有 API。
 官方附件重定向仅允许该仓库 ID 下的 GitHub release-assets HTTPS 路径，
 不在日志中记录带签名参数的 CDN 地址。

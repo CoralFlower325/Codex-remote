@@ -4,6 +4,10 @@ const metadataUrl = `https://api.github.com/repos/${repository}/releases/latest`
 const version = '(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)';
 const assetName = new RegExp(`^(?:codex-remote-runtime-${version}-(?:win32-x64|darwin-arm64)\\.(?:json|tar\\.gz)|Codex-Remote-Manager-${version}-(?:win-x64\\.exe|mac-arm64\\.(?:dmg|zip)))$`);
 const assetPath = new RegExp(`^/releases/download/v${version}/([A-Za-z0-9._-]{1,180})$`);
+// Independent manager releases use their own tag; older installers remain on
+// historical Remote tags whose version may legitimately differ from the file.
+const managerPath = new RegExp(`^/releases/download/manager-v(${version})/Codex-Remote-Manager-\\1-(?:win-x64\\.exe|mac-arm64\\.(?:dmg|zip))$`);
+const pausedManagerVersions = new Set(['0.2.1', '0.2.2', '0.2.3']);
 const redirectStatuses = new Set([301, 302, 303, 307, 308]);
 const publicHeaders = ['content-type', 'content-length', 'content-disposition', 'etag', 'last-modified',
   'accept-ranges', 'content-range'];
@@ -106,7 +110,9 @@ export async function handleDistribution(request, { fetcher = fetch, cache, snap
   if (url.search || url.username || url.password || url.hash) return failure(400, 'Invalid download request.');
   const metadata = url.pathname === '/releases/latest';
   const asset = assetPath.exec(url.pathname);
-  if (!metadata && (!asset || !assetName.test(asset[1]))) return failure(404, 'Download not found.');
+  const manager = managerPath.exec(url.pathname);
+  if (!metadata && !(asset && assetName.test(asset[1])) && !(manager && !pausedManagerVersions.has(manager[1])))
+    return failure(404, 'Download not found.');
   const headers = { 'User-Agent': 'Codex-Remote-Distribution', Accept: metadata
     ? 'application/vnd.github+json' : 'application/octet-stream', 'Accept-Encoding': 'identity' };
   // Client credentials, cookies and arbitrary headers never cross this boundary.
