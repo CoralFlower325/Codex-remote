@@ -1,3 +1,4 @@
+import { contextKey, omissionKey, draftSession } from './draft-session';
 import type { ComposerAttachment, SkillInfo } from './types';
 
 export interface ComposerInput {
@@ -9,9 +10,7 @@ export interface ComposerInput {
 export interface ComposerDraft extends ComposerInput { sending: boolean; recoveryNotice?: string | undefined }
 
 type DraftStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
-const contextKey = 'composer-context:v1';
 const maxContextBytes = 4 * 1024 * 1024;
-const omissionKey = 'composer-context:omitted';
 const recoveryMessage = '部分附件或技能未能保存，请核对并重新添加。';
 interface StoredContext {
   updatedAt: number;
@@ -113,15 +112,28 @@ function readContexts(storage?: DraftStorage): { contexts: Record<string, Stored
   } catch { return { contexts, incomplete: true }; }
 }
 
-export function clearComposerDraftContext(storage: DraftStorage = sessionStorage): void {
-  try { storage.removeItem(contextKey); storage.removeItem(omissionKey); } catch { /* Browser storage can be disabled. */ }
-}
-
 export function createComposerDrafts(storage?: DraftStorage) {
+  const session = draftSession();
   const drafts = new Map<string, ComposerDraft>();
   const listeners = new Map<string, Set<() => void>>();
-  const { contexts, incomplete } = readContexts(storage);
+  let { contexts, incomplete } = readContexts(storage);
+  const isCurrent = () => session === draftSession();
   return {
+    isCurrent,
+    restoreFrom(tab: DraftStorage) {
+      if (storage || session !== draftSession()) return;
+      storage = tab;
+      ({ contexts, incomplete } = readContexts(storage));
+      for (const [key, pending] of [...drafts]) {
+        drafts.delete(key);
+        const owner = this.open(key);
+        owner.update(saved => ({ ...saved, sending: pending.sending,
+          text: !pending.text || saved.text === pending.text ? saved.text :
+            pending.text + (saved.text ? '\n' + saved.text : ''),
+          attachments: pending.attachments.length ? [...saved.attachments, ...pending.attachments] : saved.attachments,
+          skills: pending.skills.length ? [...saved.skills, ...pending.skills] : saved.skills }));
+      }
+    },
     open(key: string, initial?: ComposerInput) {
       if (!drafts.has(key)) {
         let text = '';
@@ -142,6 +154,7 @@ export function createComposerDrafts(storage?: DraftStorage) {
           return () => { listeners.get(key)?.delete(listener); };
         },
         update(change: (current: ComposerDraft) => ComposerDraft) {
+          if (session !== draftSession()) return;
           const previous = drafts.get(key)!;
           let next = change(previous);
           if (storage && (next.attachments !== previous.attachments || next.skills !== previous.skills)) {
@@ -198,6 +211,7 @@ export function submittedComposerDraft(current: ComposerDraft, submitted: Compos
 
 export async function sendTransferredComposerDraft(drafts: ReturnType<typeof createComposerDrafts>,
   fromKey: string, toKey: string, submitted: ComposerInput, send: () => Promise<void>): Promise<void> {
+  if (!drafts.isCurrent()) throw new Error('登录状态已失效。');
   const source = drafts.open(fromKey);
   const target = drafts.open(toKey);
   const previous = target.get();

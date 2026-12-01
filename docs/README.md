@@ -32,6 +32,7 @@ the authority for what is actually installed.
 
 - [Contributing / 贡献指南](../CONTRIBUTING.md)
 - [Code organization / 代码分层与维护边界](code-organization.md)
+- [Workspace continuity checks / 工作区连贯性对照验收](continuity-acceptance.md)
 - [Maintainer handoff and release procedure / 开发交接与发布流程](maintainer-handoff.md)
 - [历史发布整理与组件版本说明](release-organization.md)
 - [0.2.0AU 暂停开发与签名断点](manager-self-update-checkpoints.md)

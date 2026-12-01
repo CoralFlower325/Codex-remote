@@ -49,8 +49,9 @@ export const rpcMethods = {
   'getConversationSummary': 'read',
 } as const;
 
-export type ClientRpcMethod = keyof typeof rpcMethods;
+export type NativeRpcMethod = keyof typeof rpcMethods;
+export type ClientRpcMethod = NativeRpcMethod | 'remote/queue/steer';
 
-export function isAllowedRpcMethod(method: string): method is ClientRpcMethod {
+export function isAllowedRpcMethod(method: string): method is NativeRpcMethod {
   return Object.hasOwn(rpcMethods, method);
 }

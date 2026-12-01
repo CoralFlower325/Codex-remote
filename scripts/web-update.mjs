@@ -19,7 +19,7 @@ const libraries = ['updater.mjs', 'update-prepare.mjs', 'update-inputs.mjs', 'up
   'update-progress.mjs', 'runtime-package.mjs', 'controller.mjs', 'process.mjs', 'release.mjs',
   'ssh-tunnel.mjs',
   'release-source.mjs', 'release-identity.mjs', 'release-network.mjs', 'release-signature.mjs',
-  'release-keys.mjs'];
+  'release-keys.mjs', 'runtime-build.mjs'];
 
 async function copyDependencies(root, job) {
   const copied = new Map();
@@ -65,7 +65,7 @@ export function createWebUpdater(root, { pid = process.pid, platform = process.p
       const pending = await pendingUpdate(info.root);
       let release;
       try { release = pending ? { version: pending.to, tag: `v${pending.to}`, available: false }
-        : await latestRelease(info.version, fetcher); }
+        : await latestRelease(info.version, fetcher, platform, arch); }
       catch (error) { throw new Error(`检查 Remote 更新失败。${updateError(error)}`, { cause: error }); }
       let reason = '';
       try { await owned(info.root, pid); }
@@ -107,7 +107,7 @@ export function createWebUpdater(root, { pid = process.pid, platform = process.p
           startedAt: beganAt, stepStartedAt: beganAt, endedAt: null, status: 'running' } });
       await unlock(); unlock = null;
       // Re-fetch only official stable metadata; the request cannot supply files, commands or URLs.
-      const release = recover ? offer.release : await latestRelease(info.version, fetcher);
+      const release = recover ? offer.release : await latestRelease(info.version, fetcher, platform, arch);
       if (!recover && (release.version !== version || !release.available)) throw new Error('最新版本已变化，请重新检查。');
       await ensureDirectory(info.root);
       job = path.join(updateDirectory(info.root), id);

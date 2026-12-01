@@ -13,6 +13,12 @@ import { regularFile, planFiles, hash, buildFileNames, runtimeNode, nodeToolchai
   withNetworkRetry, removePreparation, mergeBuildInputs, installDependencies, npmCommand } from './update-inputs.mjs';
 
 import { releaseRepository } from './release-identity.mjs';
+// Only build inputs from the explicitly withdrawn 0.3.0 adapter qualify.
+const withdrawnInputs = new Set([
+  'scripts/build-desktop-shim.mjs', 'scripts/check-desktop-shim.mjs',
+  'src/server/app-server-bridge.ts', 'src/server/app-server-bridge.test.ts', 'src/server/desktop-shim.ts',
+  'src/server/remote-automations.ts', 'src/server/remote-automations.test.ts'
+]);
 const repository = `https://github.com/${releaseRepository}.git`;
 
 // Preparation is side-effect free for the live installation: fetch, compare and
@@ -39,22 +45,18 @@ export async function prepareUpdate(directory, release, progress, execute = run,
       /^codex-remote-runtime-[\d.]+-(?:win32|darwin)-(?:x64|arm64)\.json$/.test(asset.name));
     if (!identityAsset || identityAsset.size > 8 * 1024 * 1024) throw new Error('正式签名清单尚未发布完整，已阻止未认证更新。');
     const identityFile = path.join(stage, 'release-identity.json');
-    await downloadAsset(identityAsset, identityFile, options);
+    report.start('fetch');
+    await withNetworkRetry(async () => {
+      await fs.rm(identityFile, { force: true });
+      await downloadAsset(identityAsset, identityFile, options);
+    }, report);
     const identity = verifyRelease(JSON.parse(await fs.readFile(identityFile, 'utf8')), options.trustedKeys);
     if (identity.repository !== releaseRepository || identity.version !== release.version ||
         !/^[a-f0-9]{40}$/.test(identity.commit)) throw new Error('签名版本与所选发布不匹配。');
     if (manifestAsset || archiveAsset) {
       if (!manifestAsset || !archiveAsset) throw new Error('当前平台的运行包尚未发布完整，请稍后重新检查更新。');
-      report.start('fetch');
-      if (manifestAsset.size > 8 * 1024 * 1024) throw new Error('运行包清单过大。');
-      const manifestFile = path.join(stage, 'manifest.json');
-      await withNetworkRetry(async () => {
-        await fs.rm(manifestFile, { force: true });
-        await downloadAsset(manifestAsset, manifestFile, options);
-      }, report);
-      const manifest = validateManifest(verifyRelease(JSON.parse(await fs.readFile(manifestFile, 'utf8')),
-        options.trustedKeys), release);
-      if (manifest.commit !== identity.commit) throw new Error('源码提交与发布者签名不一致，已阻止更新。');
+      // A platform manifest is the signed release identity we just verified.
+      const manifest = validateManifest(identity, release);
       report.finish('fetch');
       report.start('compare');
       const baseline = manifest.baselines[info.version];
@@ -84,7 +86,16 @@ export async function prepareUpdate(directory, release, progress, execute = run,
         }
         // An untracked local build input must also retain its behavior.
         const runtimeFiles = await buildFileNames(info.root);
-        for (const relative of runtimeFiles) if (!names.has(relative)) custom.add(relative);
+        for (const relative of runtimeFiles) {
+          if (names.has(relative)) continue;
+          const withdrawn = withdrawnInputs.has(relative) && compareVersions(info.version, '0.3.1') >= 0
+            && manifest.baselines['0.3.0']?.[relative];
+          const bytes = withdrawn ? await regularFile(info.root, relative) : null;
+          if (bytes && sourceHash(bytes) === withdrawn) {
+            // installUpdate backs this up and rechecks the exact bytes before removal.
+            plan.push({ relative, remove: true, before: hash(bytes) });
+          } else custom.add(relative);
+        }
         if (!custom.size) {
           const tools = await runtimeNode(execute);
           assertManifestRuntimeNode(manifest, runtimeNodeAbi(tools.version, tools.modules));

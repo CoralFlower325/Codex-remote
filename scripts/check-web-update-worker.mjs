@@ -45,7 +45,8 @@ for (const rollback of [false, true]) {
       try { if ((await fetch(`http://127.0.0.1:${port}/health`)).ok) break; } catch {}
       await new Promise(resolve => setTimeout(resolve, 50));
     }
-    const fetcher = async () => ({ ok: true, json: async () => ({ tag_name: 'v0.2.6', assets: [] }) });
+    const { releaseAssets } = await import('../desktop/fixtures/release-assets.mjs');
+    const fetcher = async () => ({ ok: true, json: async () => ({ tag_name: 'v0.2.6', assets: releaseAssets('0.2.6') }) });
     const updater = createWebUpdater(root, { pid: backend.pid, fetcher, owned: async () => {},
       launch: async job => {
         await fs.copyFile(path.join(job, 'scripts/web-update-worker.mjs'), path.join(job, 'scripts/web-update-worker-core.mjs'));

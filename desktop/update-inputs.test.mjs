@@ -3,9 +3,24 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { runtimeNode } from './update-inputs.mjs';
+import fsSync from 'node:fs';
+import { windowsNpmCli, runtimeNode } from './update-inputs.mjs';
 
 describe('manager runtime selection', () => {
+  it('uses installed npm with staged Node, preferring a matching adjacent CLI when available', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'remote-npm-'));
+    try {
+      const bin = path.join(root, 'staged', 'node.exe');
+      const suffix = path.join('node_modules', 'npm', 'bin', 'npm-cli.js');
+      const official = path.join(root, 'nodejs', suffix), adjacent = path.join(root, 'staged', suffix);
+      expect(() => windowsNpmCli(fsSync, path, bin, root)).toThrow('npm CLI');
+      for (const file of [official, adjacent]) {
+        await fs.mkdir(path.dirname(file), { recursive: true });
+        await fs.writeFile(file, '');
+        expect(windowsNpmCli(fsSync, path, bin, root)).toBe(file);
+      }
+    } finally { await fs.rm(root, { recursive: true, force: true }); }
+  });
   it('prefers the managed ProgramData Node before a PATH runtime', async () => {
     const runtimeRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'remote-runtime-'));
     try {

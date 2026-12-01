@@ -24,7 +24,8 @@ import type {
 } from './types';
 import type { PermissionProfile } from '../shared/permissions';
 import type { QueuedSubmission } from './queued-messages';
-import type { DesktopModelDefaults } from './new-thread-defaults';
+import type { DesktopModelDefaults } from '../shared/project-settings';
+import { permissionsForCwd, type ScopedPermissions } from './project-settings';
 
 export type ConnectionStatus = 'authenticated' | 'disconnected' | BridgeStatus['status'];
 
@@ -162,7 +163,7 @@ export interface AttentionActions {
   setLastError: Dispatch<SetStateAction<string | null>>;
 }
 
-export interface RemoteViewSource extends ConnectionView, DirectoryView, PermissionView, ConversationView, AttentionView {}
+export interface RemoteViewSource extends ConnectionView, DirectoryView, ScopedPermissions, ConversationView, AttentionView {}
 
 export interface RemoteActionSource extends ConnectionActions, DirectoryActions,
   ConversationActions, AttentionActions {}
@@ -177,7 +178,8 @@ export interface RemoteViews {
   attention: AttentionView;
 }
 
-export function projectRemoteViews(remote: RemoteViewSource): RemoteViews {
+export function projectRemoteViews(remote: RemoteViewSource, cwd?: string): RemoteViews {
+  const permission = permissionsForCwd(remote, cwd);
   return {
     connection: {
       authenticated: remote.authenticated,
@@ -195,10 +197,10 @@ export function projectRemoteViews(remote: RemoteViewSource): RemoteViews {
       showArchived: remote.showArchived
     },
     permissions: {
-      permissionProfiles: remote.permissionProfiles,
-      defaultPermissionProfile: remote.defaultPermissionProfile,
-      desktopModelDefaults: remote.desktopModelDefaults,
-      desktopModelDefaultsLoading: remote.desktopModelDefaultsLoading
+      permissionProfiles: permission.permissionProfiles,
+      defaultPermissionProfile: permission.defaultPermissionProfile,
+      desktopModelDefaults: permission.desktopModelDefaults,
+      desktopModelDefaultsLoading: permission.desktopModelDefaultsLoading
     },
     conversation: {
       activeThreadId: remote.activeThreadId,

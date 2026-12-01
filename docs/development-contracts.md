@@ -222,6 +222,9 @@ Release and privacy policy remains in AGENTS.md.
   Ignore window-external live items while reading older
   history. Follow-up user marks missing from native summaries are added as their
   history is loaded; do not claim a complete unread steering-message index.
+- Project switches invalidate the previous project's defaults immediately. Only explicit overrides enter ordinary create requests. Plan, goal and first-turn parameters come from one selection. A temporary transport failure retains the draft; a confirmed authentication loss clears all app-owned draft bodies, including edit dialogs, and prevents late saves.
+- While viewing older history, do not write that window over the latest confirmed device snapshot. Conversation navigation must preserve focus, keyboard endpoints and active marks across updates.
+- Queue steering is one Remote intent. If delivery or cleanup is uncertain, preserve the visible queue item for reconciliation. Reattachment of the native bridge triggers bounded reads without replaying writes.
 - Start authentication status and authenticated bootstrap reads concurrently.
   Either verified server response can open the workspace; metadata must not
   block entry. Preserve six-second deadlines, bounded recovery and HTTP-only
@@ -484,8 +487,9 @@ Release and privacy policy remains in AGENTS.md.
   Do not precache the math module/fonts for ordinary chats. Source transforms
   must keep virtual-file offsets consistent with reparsed trees.
 - Main-chat queued submissions use native queue IDs and cursor pagination.
-  Dispatch through native queue/start; steering uses expectedTurnId then removes
-  the queued submission. Preserve image and skill inputs when editing text.
+  Dispatch through native queue/start. Steering uses expectedTurnId and reserves
+  the queued submission through native confirmation and removal. Keep the hold
+  when either outcome is unknown. Preserve image and skill inputs when editing text.
 - Reply branches pass the selected completed lastTurnId. Folder selection uses
   native fs/readDirectory, fs/createDirectory and project/create. Keep these
   controls compact and consistent with Desktop, with 44px touch targets.

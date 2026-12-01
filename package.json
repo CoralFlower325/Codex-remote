@@ -1,6 +1,6 @@
 {
   "name": "codex-remote",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "private": true,
   "type": "module",
   "description": "Responsive remote control UI for the Codex desktop app.",
@@ -17,7 +17,7 @@
   "scripts": {
     "postinstall": "node scripts/prepare-terminal.mjs",
     "dev": "node scripts/build-desktop-relay.mjs && concurrently -k -n server,web -c cyan,magenta \"tsx watch src/server/index.ts\" \"vite --host 127.0.0.1\"",
-    "build": "tsc -p tsconfig.server.json && tsc -p tsconfig.client.json && vite build && node scripts/build-desktop-relay.mjs",
+    "build": "tsc -p tsconfig.server.json && node scripts/index-runtime-build.mjs && tsc -p tsconfig.client.json && vite build && node scripts/build-desktop-relay.mjs",
     "precompress:client": "node scripts/precompress-static.mjs dist/client",
     "prepare:edge": "node scripts/prepare-edge.mjs",
     "setup:lan": "node scripts/enable-lan.mjs",

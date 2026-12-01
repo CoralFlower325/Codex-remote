@@ -16,6 +16,7 @@ const source: RemoteViewSource = {
   threads: [],
   threadsLoading: false,
   models: [],
+  permissionCwd: '',
   permissionProfiles: [],
   defaultPermissionProfile: null,
   desktopModelDefaults: { model: null, reasoningEffort: null },

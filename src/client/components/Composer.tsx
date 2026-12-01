@@ -119,7 +119,7 @@ export function Composer({
   const usedTokens = contextUsage?.last.totalTokens;
   const contextPercent = contextWindow && usedTokens != null
     ? Math.min(100, Math.max(0, usedTokens / contextWindow * 100)) : null;
-  const modelInfo = findModelInfo(models, model);
+  const modelInfo = findModelInfo(models, model || (variant === 'home' ? inheritedModel : ''));
   const effortOptions = useMemo(() => {
     const options = reasoningOptionsWithInherit(modelInfo);
     return variant === 'home' ? options.filter(option => option.value !== '') : options;
@@ -621,8 +621,7 @@ export function Composer({
                   <span className="model-option-copy"><span>跟随桌面</span>
                     <small>{desktopModelDefaultsLoading ? '正在读取实际强度…'
                       : desktopModelDefaults?.reasoningEffort
-                        ? (effortLabel?.replace(/^跟随桌面 · /, '')
-                          ?? reasoningOptionsForModel(modelInfo).find(entry => entry.value === desktopModelDefaults.reasoningEffort)?.label
+                        ? (reasoningOptionsForModel(findModelInfo(models, inheritedModel)).find(entry => entry.value === inheritedEffort)?.label
                           ?? desktopModelDefaults.reasoningEffort)
                         : '由 Desktop 决定当前项目的默认推理强度'}</small></span>
                   {!effort && <Check size={15} aria-hidden="true" />}
@@ -775,7 +774,7 @@ export function Composer({
             )}
             <button type="button" ref={permissionButtonRef}
               className={`composer-permission${permissions === ':danger-full-access' ? ' composer-permission--full' : ''}`}
-              aria-label={`访问权限：${permissionLabel(permissions)}`} title={permissionDescription(permissions)}
+              aria-label={permissions ? `访问权限：${permissionLabel(permissions)}` : permissionLabel(permissions)} title={permissionDescription(permissions)}
               aria-haspopup="menu" aria-expanded={menu === 'permissions'}
               disabled={disabled || permissionProfiles.length === 0}
               onClick={() => setMenu((current) => current === 'permissions' ? null : 'permissions')}>

@@ -9,6 +9,7 @@ import { prepareUpdate, installUpdate, compareVersions } from '../desktop/update
 import { run } from '../desktop/process.mjs';
 import { pendingUpdate } from '../desktop/update-transaction.mjs';
 import { verifyRelease } from '../desktop/release-signature.mjs';
+import { readBuildIdentity } from '../desktop/runtime-build.mjs';
 
 const pkg = JSON.parse(await fs.readFile('package.json', 'utf8'));
 const names = runtimeNames(pkg.version);
@@ -73,8 +74,10 @@ try {
         await installUpdate(prepared, { stop: async () => {},
           start: async () => { started++; },
           isRunning: async () => wasRunning,
-          verify: async () => {
+          verify: async (expected) => {
             if (++verified === 1) {
+              if (expected && (await readBuildIdentity(root)).fingerprint !== expected.fingerprint)
+                throw new Error('Installed build differs from the signed staged runtime.');
               execFileSync(process.execPath, ['scripts/check-runtime.mjs'], { cwd: root, stdio: 'inherit' });
               if (failVerify) throw new Error('Injected startup verification failure.');
             }

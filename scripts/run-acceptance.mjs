@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 const groups = {
-  browser: ['check-audit-ui.mjs', 'check-composer-layout.mjs', 'check-review-followup.mjs', 'check-web-update.mjs', 'check-preview-security.mjs'],
+  browser: ['check-audit-ui.mjs', 'check-composer-layout.mjs', 'check-review-followup.mjs', 'check-web-update.mjs', 'check-preview-security.mjs', 'check-thread-navigation.mjs', 'check-device-chat-window.mjs'],
   'windows-worker': ['check-web-update-worker.mjs']
 };
 const group = process.argv[2] ?? 'browser';
@@ -19,7 +19,8 @@ for (const script of groups[group]) {
   const startedAt = Date.now();
   console.log(`Running isolated acceptance: ${script}`);
   const result = await new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [`scripts/${script}`], { stdio: 'inherit', windowsHide: true });
+    const args = script === 'check-thread-navigation.mjs' ? ['--import', 'tsx'] : [];
+    const child = spawn(process.execPath, [...args, `scripts/${script}`], { stdio: 'inherit', windowsHide: true });
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;

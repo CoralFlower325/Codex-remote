@@ -65,10 +65,23 @@ function sameContent(a, b) {
   } catch { return false; }
 }
 
+// Kept self-contained so the selected system Node can run this same resolver.
+// A staged node.exe may have no npm. Use the official installation's CLI
+// directly; never execute a PATH wrapper or change the user's environment.
+export function windowsNpmCli(fs, path, node, programFiles) {
+  const roots = [path.dirname(node)];
+  if (programFiles && path.isAbsolute(programFiles)) roots.push(path.join(programFiles, 'nodejs'));
+  for (const root of roots) {
+    const cli = path.join(root, 'node_modules', 'npm', 'bin', 'npm-cli.js');
+    try { if (fs.statSync(cli).isFile()) return cli; } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  }
+  throw new Error('未找到 npm CLI；请安装包含 npm 的 Node.js 后重试。');
+}
+
 export async function nodeToolchain(execute = run) {
   const { node, env } = await runtimeNode(execute);
   const npmPath = await execute(node, ['--input-type=module', '-e',
-    'import fs from "node:fs";import path from "node:path";const n=process.execPath;const p=process.platform==="win32"?path.join(path.dirname(n),"node_modules/npm/bin/npm-cli.js"):fs.realpathSync(process.argv[1]);process.stdout.write(p);',
+    `import fs from "node:fs";import path from "node:path";const p=process.platform==="win32"?(${windowsNpmCli.toString()})(fs,path,process.execPath,process.env.ProgramFiles):fs.realpathSync(process.argv[1]);process.stdout.write(p);`,
     ...(process.platform === 'win32' ? [] : [(await execute('/usr/bin/which', ['npm'], { env })).split('\n')[0]])], { env });
   return { node, npmPath, env };
 }

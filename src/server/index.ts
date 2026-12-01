@@ -33,6 +33,7 @@ import { handleTerminalSocket } from './terminal-socket.js';
 import { Automations } from './automations.js';
 import { EphemeralChats } from './ephemeral-chats.js';
 import { QueueDispatcher } from './queue-dispatcher.js';
+import { QueueStore } from './queue-coordination.js';
 import { QuestionTracker } from './question-tracker.js';
 import { EventJournal } from './event-journal.js';
 import { filePreviewRouter } from './file-preview.js';
@@ -48,12 +49,15 @@ import { backendUpdateRouter } from './backend-update-router.js';
 import { updateClientRouter } from './update-client-router.js';
 import { publicClientRouter } from './public-client-router.js';
 import { localSetupRequest, LoginBudget } from './request-security.js';
-import { apiBoundary } from './api-boundary.js';
+import { apiBoundary, reuseSynchronousRead } from './api-boundary.js';
 import { assertTrustedOrigin, UntrustedOriginError } from './origin-policy.js';
 import { ActionLedger } from './action-ledger.js';
 import { installRotatingConsole } from './logging.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const runtimeRoot = path.resolve(__dirname, '../..');
+const { readBuildIdentity } = await import(pathToFileURL(path.join(runtimeRoot, 'desktop/runtime-build.mjs')).href);
+const startupBuild = await readBuildIdentity(runtimeRoot, fileURLToPath(import.meta.url)).catch(() => null);
 const app = express();
 if (process.platform !== 'win32') installRotatingConsole(config.dataDir);
 const server = http.createServer(app);
@@ -91,9 +95,11 @@ const pushNotifications = new PushNotifications(
   threadId => codexBridge.request('thread/read', { threadId, includeTurns: false })
 );
 const ephemeralChats = new EphemeralChats<RemotePeer>(threadId => codexBridge.request('thread/unsubscribe', { threadId }));
+const queueStore = new QueueStore(path.join(config.dataDir, 'queue-coordination'));
 const queueDispatcher = new QueueDispatcher(<T,>(method: import('../shared/protocol.js').ClientRpcMethod, params: unknown) =>
   codexBridge.request(method, params) as Promise<T>, (threadId, message) =>
-    broadcast({ type: 'error', error: { message: `队列 ${threadId}：${message}` } }));
+    broadcast({ type: 'error', error: { message: `队列 ${threadId}：${message}` } }), queueStore,
+  threadId => broadcast({ type: 'event', method: 'thread/queue/changed', params: { threadId } }));
 const automations = new Automations(
   async (method, params) => {
     await codexBridge.ensureStarted();
@@ -117,6 +123,7 @@ terminalWss.on('connection', (socket, req) => {
 app.set('trust proxy', config.trustProxy);
 app.disable('x-powered-by');
 app.use(compression());
+const requireAuth = reuseSynchronousRead(checkDevice);
 app.use('/api', apiBoundary(requireAuth));
 app.use('/api/connection', requireAuth, (req, _res, next) => {
   assertTrustedOrigin(req.get('origin'), allowedOrigins());
@@ -152,7 +159,7 @@ function allowedOrigins(): string[] {
   return [...new Set([...(origin ? [origin] : []), ...config.allowedOrigins, ...defaults])];
 }
 
-function requireAuth(req: Request, res: Response, next: NextFunction): void {
+function checkDevice(req: Request, res: Response, next: NextFunction): void {
   res.setHeader('Cache-Control', 'no-store');
   if (!isAuthenticated(req)) {
     res.status(401).json({ error: 'Authentication required.' });
@@ -168,8 +175,11 @@ function clientAddress(req: Request): string {
 const loginBudget = new LoginBudget();
 let settingUp = false;
 
-app.get('/health', (_req, res) => {
+app.get('/health', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   res.json({
+    ...(startupBuild && req.get('X-Remote-Build-Check') === '1' && localSetupRequest(req)
+      && req.hostname === '127.0.0.1' ? { build: startupBuild } : {}),
     ok: true,
     codex: codexBridge.getStatus(),
     transport: codexBridge.getTransport(),
@@ -291,7 +301,7 @@ app.use('/api/remote-update', backendUpdateRouter(requireAuth, (req, res, next) 
   next();
 }, () => backendUpdater ??= import(pathToFileURL(path.resolve(__dirname, '../../scripts/web-update.mjs')).href)
   .then(module => module.createWebUpdater(path.resolve(__dirname, '../..')))));
-app.use('/api/thread/dock', threadDockRouter(requireAuth, (method, params) => codexBridge.request(method, params)));
+app.use('/api/thread/dock', threadDockRouter(requireAuth, (method, params) => codexBridge.request(method, params), (thread, ids) => queueStore.heldPage(thread, ids)));
 app.use('/api/thread/item', historyItemRouter(requireAuth, (method, params) => codexBridge.request(method, params)));
 
 app.use('/api/notifications', requireAuth, (req, _res, next) => {
@@ -448,9 +458,18 @@ codexBridge.on('server-request', ({ requestId, method, params }) => {
   broadcast({ type: 'server.request', requestId, method, params });
   void pushNotifications.notifyApproval(params ?? {}, method);
 });
+// A quick native reconnect stays visually ready, but the browser journal cannot
+// prove continuity across two Desktop subscriptions. Keep the browser cursor and
+// send an ordered reconciliation hint (including to temporarily detached peers).
+codexBridge.on('source-gap', (generation: number) => {
+  workspaceSnapshots.clear();
+  historyCache.clear();
+  broadcast({ type: 'server.request.snapshot', requests: codexBridge.getPendingServerRequests() });
+  broadcast({ type: 'event', method: 'remote/sourceGap', params: { generation } });
+});
 let bridgeWasReady = codexBridge.getStatus() === 'ready';
 codexBridge.on('status', (status) => {
-  if (status === 'ready') void queueDispatcher.recover();
+  if (status === 'ready') void queueDispatcher.recover().catch(() => console.warn('[queue] Pending queues could not be reconciled.'));
   if (status !== 'ready' && bridgeWasReady) {
     eventJournal.reset();
     metadataReader.clear();

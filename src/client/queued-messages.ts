@@ -6,6 +6,7 @@ import { previewContentUrl } from '../shared/file-preview';
 export type ChatInput = ReturnType<typeof import('./slash-commands').turnInput>;
 export interface QueuedSubmission {
   id: string;
+  remoteHold?: boolean;
   clientUserMessageId: string;
   input: ChatInput;
 }
