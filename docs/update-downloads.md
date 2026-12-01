@@ -5,19 +5,19 @@
 失败后尝试官方 GitHub。分发由项目的 Cloudflare Worker 提供，不要求更新主机配置
 Cloudflare 凭据，也不代理聊天、认证、终端或其他私有内容。
 
-## 安装管理器 0.3.2
+## 安装管理器 0.3.3
 
-Remote 运行时更新使用 `v0.3.2`，管理器安装包继续使用独立、非 latest 的
-`manager-v0.3.2` Release，避免 Remote 把管理器版本误判成新版 Remote。
+Remote 运行时更新使用 `v0.3.3`，管理器安装包继续使用独立、非 latest 的
+`manager-v0.3.3` Release，避免 Remote 把管理器版本误判成新版 Remote。
 
 | 系统 | 官方下载 |
 | --- | --- |
-| macOS Apple Silicon | [DMG](https://github.com/CoralFlower325/Codex-remote/releases/download/manager-v0.3.2/Codex-Remote-Manager-0.3.2-mac-arm64.dmg) · [ZIP](https://github.com/CoralFlower325/Codex-remote/releases/download/manager-v0.3.2/Codex-Remote-Manager-0.3.2-mac-arm64.zip) |
-| Windows x64 | [安装程序](https://github.com/CoralFlower325/Codex-remote/releases/download/manager-v0.3.2/Codex-Remote-Manager-0.3.2-win-x64.exe) |
+| macOS Apple Silicon | [DMG](https://github.com/CoralFlower325/Codex-remote/releases/download/manager-v0.3.3/Codex-Remote-Manager-0.3.3-mac-arm64.dmg) · [ZIP](https://github.com/CoralFlower325/Codex-remote/releases/download/manager-v0.3.3/Codex-Remote-Manager-0.3.3-mac-arm64.zip) |
+| Windows x64 | [安装程序](https://github.com/CoralFlower325/Codex-remote/releases/download/manager-v0.3.3/Codex-Remote-Manager-0.3.3-win-x64.exe) |
 
 1. 从菜单栏／托盘菜单退出旧管理器。退出管理器不停止 Remote。
-2. 下载并安装 0.3.2，覆盖旧应用。macOS 将新应用替换到原应用位置。
-3. 重新打开管理器，确认显示 0.3.2，选择原 Remote 安装目录。
+2. 下载并安装 0.3.3，覆盖旧应用。macOS 将新应用替换到原应用位置。
+3. 重新打开管理器，确认显示 0.3.3，选择原 Remote 安装目录。
 4. 有中断事务时先恢复；否则重新检查并执行主机更新。保留事务记录和备份，
    不要为重试删除本机数据、文档或更新锁。
 
@@ -27,13 +27,13 @@ Remote 运行时更新使用 `v0.3.2`，管理器安装包继续使用独立、�
 本次不恢复 AU 功能；签名、公证和真实 Mac 登录环境验收仍是独立断点。
 未签名安装包可能需要按系统下载信誉或 Gatekeeper 流程确认。
 
-管理器 0.3.2 将本机检测与修复从公网探测中解耦，并增加用户确认后的
+管理器自 0.3.2 起将本机检测与修复从公网探测中解耦，并增加用户确认后的
 Codex 重启恢复入口。普通启动和 Codex++ 启动都不会被后台自动关闭；
 只有用户点击“重启 Codex 并恢复”后才会重启，且仅使用本机回环调试参数。
-Remote 0.3.2 已发布，运行包位于 `v0.3.2`；管理器仍为 0.3.2。
+Remote 0.3.3 已发布，运行包位于 `v0.3.3`；管理器 0.3.3 改为在停服前准备依赖并在启动后核对实际构建。
 运行包 Ed25519 清单签名已启用，与仍暂停的 AU 和 macOS 应用签名分别管理。
 
-English: install manager 0.3.2 manually over the old app, reopen it and select the same
+English: install manager 0.3.3 manually over the old app, reopen it and select the same
 Remote directory before retrying. Host updates cannot patch the old manager's
 bundled updater. Manager self-update, signing and notarization remain paused.
 
@@ -46,8 +46,7 @@ bundled updater. Manager self-update, signing and notarization remain paused.
   当前快照及公网验证见下方维护记录；不能把旧快照当作最新发布。
   未显式配置 HTTP 代理的 Agent 探测
   不证明系统 TUN、VPN 或透明代理已关闭，也不代表用户 Mac 的网络验收。
-- 附件地址保持 `/releases/download/v<Remote版本>/<附件名>`。运行包清单、归档和
-  管理器安装包均使用公开 Release 附件；管理器自身版本可与标签中的 Remote 版本不同。
+- 运行包使用 `/releases/download/v<Remote版本>/<附件名>`。独立管理器使用 `/releases/download/manager-v<管理器版本>/<附件名>`；历史混合发布继续使用原地址。
 - 附件每次下载等待响应头最多 30 秒、连续无数据最多 60 秒、整个下载最多 600 秒。
   切换到备用来源后仍需重新完成该次下载，不能把不完整文件当成成功结果。
 - 来源切换不降低校验。运行包清单和归档需要官方 Release 的大小与 SHA-256，

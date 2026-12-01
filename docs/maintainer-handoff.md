@@ -21,15 +21,12 @@ for the baseline, reproduction steps and device coverage. Before rolling back to
 0.3.2, reconcile any held queue item in Desktop: the older dispatcher does not
 understand the new hold marker.
 
-The current published release is Remote **0.3.2** / manager **0.3.2**.
-See the [Remote release](https://github.com/CoralFlower325/Codex-remote/releases/tag/v0.3.2)
-and the [independent manager release](https://github.com/CoralFlower325/Codex-remote/releases/tag/manager-v0.3.2).
-Remote 0.3.2 inherits Desktop model settings for new chats. The
-[0.3.2 release acceptance](remote-0.3.2-release-acceptance.md) records source CI,
-signed runtime packages and download distribution. Live Remote 0.3.2 host,
-web-origin and device acceptance are separate from the published release.
-The [manager acceptance](desktop-manager-acceptance.md#manager-032-fast-recovery)
-records manager 0.3.2 on the previous Remote 0.3.1 host baseline.
+The current published release is Remote **0.3.3** / manager **0.3.3**.
+See the [Remote release](https://github.com/CoralFlower325/Codex-remote/releases/tag/v0.3.3),
+the [independent manager release](https://github.com/CoralFlower325/Codex-remote/releases/tag/manager-v0.3.3)
+and the [release acceptance](remote-0.3.3-release-acceptance.md). Update any
+separate static frontend origin independently of its host. Real-device and
+signed-in macOS testing have their own acceptance records.
 
 Remote **0.3.0 was withdrawn** after its global `CODEX_CLI_PATH` adapter
 broke Codex Desktop's `policy-read` handshake. The

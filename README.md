@@ -56,8 +56,8 @@ Mobile attachment and conversation-index controls use 24px sizing; model control
 
 | Component | Stable release | Use |
 | --- | --- | --- |
-| Remote | [Remote **0.3.2**](https://github.com/CoralFlower325/Codex-remote/releases/tag/v0.3.2) | Signed Windows x64 and macOS Apple Silicon runtime packages for updating an existing Remote installation |
-| Desktop Manager (optional) | [Desktop manager **0.3.2**](https://github.com/CoralFlower325/Codex-remote/releases/tag/manager-v0.3.2) | Windows x64 installer and macOS Apple Silicon DMG and ZIP |
+| Remote | [Remote **0.3.3**](https://github.com/CoralFlower325/Codex-remote/releases/tag/v0.3.3) | Signed Windows x64 and macOS Apple Silicon runtime packages for updating an existing Remote installation |
+| Desktop Manager (optional) | [Desktop manager **0.3.3**](https://github.com/CoralFlower325/Codex-remote/releases/tag/manager-v0.3.3) | Windows x64 installer and macOS Apple Silicon DMG and ZIP |
 
 For a first-time source installation, follow the steps below. For an existing installation,
 see [downloads and updates](docs/update-downloads.md). The two components update
@@ -159,7 +159,7 @@ HTTP status codes and Codex retry state. See [runtime errors](docs/native-runtim
 
 ## Support And Boundaries
 
-The table describes platform coverage. See the [0.3.2 release checks](docs/remote-0.3.2-release-acceptance.md) for what was verified for this version.
+The table describes platform coverage. See the [0.3.3 release checks](docs/remote-0.3.3-release-acceptance.md) for what was verified for this version.
 
 | Surface | Verification status |
 | --- | --- |
