@@ -7,7 +7,7 @@ import {
   newThreadControlModelLabel,
   newThreadModelLabel,
   newThreadOverrides,
-  newThreadModelSelection
+  newThreadSelection
 } from './new-thread-defaults';
 import type { ModelInfo } from './types';
 
@@ -59,11 +59,11 @@ describe('desktop new-thread defaults', () => {
 
   it('clears stale effort when switching back to the inherited model', () => {
     const defaults = { model: 'gpt-6.1-sol', reasoningEffort: 'high' };
-    expect(newThreadModelSelection('gpt-6.1-sol', 'low', defaults))
+    expect(newThreadSelection('codex-auto-review', 'low', 'gpt-6.1-sol', 'low', defaults))
       .toEqual({ model: '', effort: '' });
-    expect(newThreadModelSelection('', 'low', defaults))
+    expect(newThreadSelection('codex-auto-review', 'low', '', 'low', defaults))
       .toEqual({ model: '', effort: '' });
-    expect(newThreadModelSelection('gpt-6.1-sol', 'high', defaults))
+    expect(newThreadSelection('codex-auto-review', 'low', 'gpt-6.1-sol', 'high', defaults))
       .toEqual({ model: '', effort: '' });
   });
 

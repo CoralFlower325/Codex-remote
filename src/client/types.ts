@@ -213,5 +213,8 @@ export interface BridgeStatus {
 
 export interface DesktopWindowStatus {
   available: boolean;
+  title: string | null;
+  url: string | null;
   composerFound: boolean;
+  composerText: string;
 }

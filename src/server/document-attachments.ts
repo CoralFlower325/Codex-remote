@@ -68,28 +68,19 @@ export class DocumentAttachments {
   private async sweep(): Promise<{ bytes: number; count: number }> {
     await this.rootReady();
     let bytes = 0, count = 0;
-    const entries = (await fs.readdir(this.directory, { withFileTypes: true }))
-      .filter(entry => entry.isDirectory() && validId.test(entry.name));
-    // Read a small batch at a time; cleanup and quota admission stay serialized.
-    // Count actual file sizes, including unexpected files and malformed records.
-    const inspect = async (name: string) => {
-      const folder = this.folder(name);
-      const metadata = await this.metadata(name).catch(() => undefined);
+    for (const entry of await fs.readdir(this.directory, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !validId.test(entry.name)) continue;
+      const folder = this.folder(entry.name);
+      const metadata = await this.metadata(entry.name).catch(() => undefined);
+      const stat = await fs.stat(folder);
       if (metadata !== undefined && !metadata?.retained &&
-          this.now() - (metadata?.createdAt ?? (await fs.stat(folder)).mtimeMs) > UNUSED_LIFETIME_MS) {
-        return { expired: folder, size: 0 };
+        this.now() - (metadata?.createdAt ?? stat.mtimeMs) > UNUSED_LIFETIME_MS) {
+        await fs.rm(folder, { recursive: true, force: true });
+        continue;
       }
-      let size = 0;
+      count++;
       for (const file of await fs.readdir(folder, { withFileTypes: true })) {
-        if (file.isFile()) size += (await fs.stat(path.join(folder, file.name))).size;
-      }
-      return { expired: null, size };
-    };
-    for (let i = 0; i < entries.length; i += 4) {
-      const batch = await Promise.all(entries.slice(i, i + 4).map(entry => inspect(entry.name)));
-      for (const record of batch) {
-        if (record.expired) await fs.rm(record.expired, { recursive: true, force: true });
-        else { bytes += record.size; count++; }
+        if (file.isFile()) bytes += (await fs.stat(path.join(folder, file.name))).size;
       }
     }
     return { bytes, count };

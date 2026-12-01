@@ -1,18 +1,17 @@
 import { Copy, LoaderCircle, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { MessageEditError, messageEditText, type UserMessage } from '../message-edit';
-import { editDraftStorage } from '../draft-session';
 import { copyText } from '../clipboard';
 
 export function EditMessageDialog({ item, threadId, disabled, onSubmit, onClose }: {
   item: UserMessage; threadId: string; disabled: boolean;
   onSubmit: (text: string) => Promise<void>; onClose: () => void;
 }) {
-  const savedDraft = useMemo(() => editDraftStorage(`edit-draft:${threadId}:${item.id}`), [threadId, item.id]);
+  const key = `edit-draft:${threadId}:${item.id}`;
   const dialog = useRef<HTMLDialogElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
   const submitting = useRef(false);
-  const [text, setText] = useState(() => savedDraft.read() ?? messageEditText(item));
+  const [text, setText] = useState(() => sessionStorage.getItem(key) ?? messageEditText(item));
   const [busy, setBusy] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [error, setError] = useState('');
@@ -30,8 +29,8 @@ export function EditMessageDialog({ item, threadId, disabled, onSubmit, onClose 
       event.preventDefault();
       if (submitting.current || disabled || uncertain) return;
       submitting.current = true; setBusy(true); setError('');
-      savedDraft.write(text);
-      void onSubmit(text).then(() => { savedDraft.write(null); onClose(); })
+      sessionStorage.setItem(key, text);
+      void onSubmit(text).then(() => { sessionStorage.removeItem(key); onClose(); })
         .catch((failure: unknown) => {
           setUncertain(failure instanceof MessageEditError && failure.uncertain);
           setError(failure instanceof Error ? failure.message : String(failure));
@@ -39,7 +38,7 @@ export function EditMessageDialog({ item, threadId, disabled, onSubmit, onClose 
     }}>
       <label className="sr-only" htmlFor="message-edit-text">消息内容</label>
       <textarea ref={editor} id="message-edit-text" aria-describedby="message-edit-note" rows={6} value={text} disabled={busy} onChange={event => {
-        setText(event.target.value); savedDraft.write(event.target.value);
+        setText(event.target.value); sessionStorage.setItem(key, event.target.value);
       }} />
       <p id="message-edit-note" className="message-edit-note">重新发送将替换此轮及后续对话，保留原消息附件和技能。已执行的文件修改不会撤销。</p>
       {error && <p className="command-dialog-error" role="alert">{error}</p>}

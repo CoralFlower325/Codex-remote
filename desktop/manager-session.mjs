@@ -3,7 +3,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { health, installation, control, serviceStatus, portListening, startupReady, commandEnvironment,
   probePublicEntries, mergePublicEntries } from './controller.mjs';
-import { verifyRunningBuild } from './runtime-build.mjs';
 import { latestRelease, prepareUpdate, installUpdate } from './updater.mjs';
 import { discoverInstallations, preferredInstallation } from './discovery.mjs';
 import { updateError, createUpdateProgress } from './update-progress.mjs';
@@ -340,10 +339,7 @@ export function createManagerSession({ app, dialog, shell, fetchRelease, getWind
       let requireDesktop = current.desktop;
       let result;
       try { result = await installUpdate(prepared, {
-        stop, start, verify: async expected => {
-          const status = await verify({ requireDesktop });
-          await verifyRunningBuild(status.localUrl, expected);
-        },
+        stop, start, verify: () => verify({ requireDesktop }),
         isRunning: async () => {
           const status = await health(settings.root, undefined, process.platform, fetchRelease, { includePublic: false });
           requireDesktop = status.desktop;

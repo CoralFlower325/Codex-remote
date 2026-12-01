@@ -31,8 +31,6 @@ Remote 连接 **Codex Desktop 自己的 App Server**，让浏览器与桌面共�
 选“无项目”时使用主机的默认工作目录。打开输入框的模型设置可查看继承值。
 临时选择只用于这次新会话，已有聊天保留自己的设置。详见[模型、权限与状态](docs/guide.zh-CN.md#模型权限与状态)。
 
-翻阅长对话时，收到新回复不会把你拉回底部。可用键盘浏览回合目录，也可随时回到最新消息。临时断线保留草稿；退出登录或认证失效后，会清除这个标签页的私有草稿。
-
 回复支持行内和独立 LaTeX 公式，长公式可横向滚动；公式渲染器与字体按需加载。
 
 侧栏当前文件随主机保存自动更新，保留阅读位置；PDF 和 Office 更新保留页码与缩放。隐藏预览后停止监听。
@@ -55,6 +53,8 @@ Remote 连接 **Codex Desktop 自己的 App Server**，让浏览器与桌面共�
 | --- | --- | --- |
 | Remote | [Remote **0.3.2** 正式版](https://github.com/CoralFlower325/Codex-remote/releases/tag/v0.3.2) | Windows x64 和 macOS Apple Silicon 签名运行包，用于升级已安装的 Remote |
 | 本机管理器（可选） | [管理器 **0.3.2** 独立发布](https://github.com/CoralFlower325/Codex-remote/releases/tag/manager-v0.3.2) | Windows x64 安装程序、macOS Apple Silicon DMG 和 ZIP |
+
+Windows 主机和管理器的稳定版均已回退到 **0.3.2**，0.3.3 已撤回。仍开着 0.3.3 网页时，点 **设置 → 刷新版本**，看到回退说明后，点 **更新至 0.3.2** 确认。
 
 首次从源码安装见下方。已有安装请查阅[更新与下载指南](docs/update-downloads.md)。
 两者独立更新；更新 Remote 不会替换已安装的管理器。0.3.0 已因影响 Desktop 启动而撤回，请勿安装。

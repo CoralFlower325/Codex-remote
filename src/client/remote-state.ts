@@ -1,5 +1,4 @@
 import type { Thread, ThreadItem } from './types';
-import { recordItemReplacement } from './item-replacements';
 import type { TurnTiming } from '../shared/turn-timing';
 import { dedupeThreads } from './workspace-model';
 
@@ -117,8 +116,7 @@ function unseenTurnPosition(items: ThreadItem[], turnId: string | undefined, tim
 
 export function upsertItem(items: ThreadItem[], next: ThreadItem, append = false,
   timings: Record<string, TurnTiming> = {}): ThreadItem[] {
-  const turnId = next.turnId ?? '';
-  const index = items.findIndex(item => item.id === next.id && (item.turnId ?? '') === turnId);
+  const index = items.findIndex((item) => itemKey(item) === itemKey(next));
   if (index === -1) {
     // Late native items stay with their turn, never after a later conversation.
     let turnEnd = -1;
@@ -138,7 +136,7 @@ export function upsertItem(items: ThreadItem[], next: ThreadItem, append = false
       ...(next.startedAtMs == null && current.startedAtMs != null ? { startedAtMs: current.startedAtMs } : {}),
       ...(next.completedAtMs == null && current.completedAtMs != null ? { completedAtMs: current.completedAtMs } : {}) };
   }
-  return recordItemReplacement(items, copy, index);
+  return copy;
 }
 
 /** Apply a native turn payload in one pass, preserving bounded historical windows. */

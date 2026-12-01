@@ -29,7 +29,7 @@ export function actionIntent(method: string, params: unknown): { id: string; com
       }
     } catch { /* A damaged browser record never triggers a write. */ }
   }
-  const inputAction = /^(?:turn\/(?:start|steer)|thread\/queue\/add|remote\/queue\/steer)$/.test(method);
+  const inputAction = /^(?:turn\/(?:start|steer)|thread\/queue\/add)$/.test(method);
   const body = stableParams(params) as Record<string, unknown> | null;
   const hash = fingerprint(JSON.stringify(inputAction ? ['user-input', { threadId: body?.threadId, input: body?.input }] :
     [method, body]), namespace);

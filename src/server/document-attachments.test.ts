@@ -86,18 +86,6 @@ describe('private document attachment storage', () => {
     expect(await fs.readFile(saved.path)).toEqual(pdf);
   });
 
-  it('counts extra files and malformed records outside the first scan batch', async () => {
-    const directory = await root();
-    const documents = new DocumentAttachments(directory, 28000);
-    for (let i = 0; i < 6; i++) await documents.upload(randomUUID(), 'demo.txt', Buffer.from('fixture'));
-    const damaged = path.join(directory, randomUUID());
-    await fs.mkdir(damaged);
-    await fs.writeFile(path.join(damaged, 'metadata.json'), '{');
-    await fs.writeFile(path.join(damaged, 'unexpected.bin'), Buffer.alloc(24000));
-    await expect(documents.upload(randomUUID(), 'next.txt', Buffer.from('next'))).rejects.toMatchObject({ status: 507 });
-    expect((await fs.stat(path.join(damaged, 'unexpected.bin'))).size).toBe(24000);
-  });
-
   it('refuses linked storage roots and linked attachment entries', async () => {
     const parent = await root(), outside = await root();
     await fs.writeFile(path.join(outside, 'untouched.txt'), 'synthetic private data', 'utf8');

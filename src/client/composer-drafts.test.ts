@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clearPrivateDrafts } from './draft-session';
-import { createComposerDrafts, sendTransferredComposerDraft, submittedComposerDraft } from './composer-drafts';
+import { clearComposerDraftContext, createComposerDrafts, sendTransferredComposerDraft, submittedComposerDraft } from './composer-drafts';
 import type { ComposerDocumentAttachment } from './types';
 
 const image = { id: 'image', name: 'example.png', url: 'data:image/png;base64,example' };
@@ -9,7 +8,7 @@ const document: ComposerDocumentAttachment = { id: 'pdf', uploadId: 'pdf', name:
   path: 'C:\\attachments\\example.pdf', url: '/api/files/content?path=example.pdf', size: 1234 };
 function memoryStorage() {
   const values = new Map<string, string>();
-  return { values, get length() { return values.size; }, key: (index: number) => [...values.keys()][index] ?? null, getItem: (key: string) => values.get(key) ?? null,
+  return { values, getItem: (key: string) => values.get(key) ?? null,
     setItem: (key: string, value: string) => { values.set(key, value); },
     removeItem: (key: string) => { values.delete(key); } };
 }
@@ -127,28 +126,9 @@ describe('composer drafts', () => {
     expect(drafts.open('legacy').get()).toMatchObject({ text: 'Legacy draft', attachments: [], skills: [] });
     expect(drafts.open('legacy').get().recoveryNotice).toBeUndefined();
     drafts.open('a').update(d => ({ ...d, text: 'text', attachments: [image], skills: [skill] }));
-    storage.setItem('edit-draft:a:item', 'edited');
-    storage.setItem('unrelated', 'keep');
-    clearPrivateDrafts(storage);
-    drafts.open('a').update(d => ({ ...d, text: 'late', skills: [skill] }));
-    expect([...storage.values.keys()]).toEqual(['unrelated']);
+    clearComposerDraftContext(storage);
     expect(storage.getItem('composer-context:v1')).toBeNull();
-    expect(createComposerDrafts(storage).open('a').get()).toMatchObject({ text: '', attachments: [], skills: [] });
-  });
-
-  it('keeps returning-device storage private before verification, then restores without losing newly typed text', () => {
-    const tab = memoryStorage();
-    createComposerDrafts(tab).open('home').update(d => ({ ...d, text: 'saved', attachments: [image], skills: [skill] }));
-    const shell = createComposerDrafts();
-    const input = shell.open('home');
-    expect(input.get()).toMatchObject({ text: '', attachments: [], skills: [] });
-    input.update(d => ({ ...d, text: 'new typing' }));
-    expect(tab.getItem('draft:home')).toBe('saved');
-    shell.restoreFrom(tab);
-    expect(input.get()).toMatchObject({ text: 'new typing\nsaved', attachments: [image], skills: [skill] });
-    expect(tab.getItem('draft:home')).toBe('new typing\nsaved');
-    shell.restoreFrom(tab);
-    expect(input.get().attachments).toHaveLength(1);
+    expect(createComposerDrafts(storage).open('a').get()).toMatchObject({ text: 'text', attachments: [], skills: [] });
   });
 
   it('rejects damaged, stale and unsafe persisted contexts without breaking text recovery', () => {

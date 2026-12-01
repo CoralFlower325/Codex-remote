@@ -33,8 +33,6 @@ is selected. Open the composer's model settings to see the inherited values.
 Overrides apply to the new chat you are starting; existing chats keep their own
 settings. See [models, permissions, and state](docs/guide.md#models-permissions-and-state).
 
-Long chats keep your place while new replies arrive. The conversation outline supports keyboard navigation, and returning to the latest message restores the live view. A temporary disconnect keeps your draft. Signing out or losing authentication clears private drafts from this tab.
-
 Replies render inline and display LaTeX formulas, with horizontal scrolling for
 long equations. The formula renderer and fonts load only when needed.
 The active file preview follows host file saves while preserving reading position;
@@ -58,6 +56,8 @@ Mobile attachment and conversation-index controls use 24px sizing; model control
 | --- | --- | --- |
 | Remote | [Remote **0.3.2**](https://github.com/CoralFlower325/Codex-remote/releases/tag/v0.3.2) | Signed Windows x64 and macOS Apple Silicon runtime packages for updating an existing Remote installation |
 | Desktop Manager (optional) | [Desktop manager **0.3.2**](https://github.com/CoralFlower325/Codex-remote/releases/tag/manager-v0.3.2) | Windows x64 installer and macOS Apple Silicon DMG and ZIP |
+
+The stable Windows host and manager are both **0.3.2**. Version 0.3.3 was withdrawn. On a 0.3.3 webpage, open **Settings → Refresh version**, review the rollback notice, then confirm **Update to 0.3.2**.
 
 For a first-time source installation, follow the steps below. For an existing installation,
 see [downloads and updates](docs/update-downloads.md). The two components update

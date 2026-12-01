@@ -77,16 +77,6 @@ async function desktop(pendingRequests: unknown[] = [],
 }
 
 describe('desktop RPC transport', () => {
-  it('checks composer availability without reading the draft, page title or URL', async () => {
-    const { bridge, commands } = await desktop();
-    await bridge.connect();
-    const start = commands.length;
-    expect(await bridge.getStatus()).toEqual({ available: true, composerFound: true });
-    const probes = commands.slice(start).map(command => command.params?.expression).filter(Boolean);
-    expect(probes.join('\n')).toContain('querySelector');
-    expect(probes.join('\n')).not.toMatch(/innerText|textContent|document\.title|location\.href/);
-  });
-
   it('falls back to the standard debug port when the configured port is stale', async () => {
     const { bridge } = await desktop([], undefined, { additionalPorts: [1] });
     expect(await bridge.connect()).toBe(true);

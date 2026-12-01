@@ -17,7 +17,6 @@ export class CodexBridge extends EventEmitter {
   private reconnectProbe: ReturnType<typeof setTimeout> | null = null;
   private offlineGrace: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
-  private sourceGeneration = 0;
 
   constructor() {
     super();
@@ -31,9 +30,7 @@ export class CodexBridge extends EventEmitter {
       this.desktopRetry = null;
       const wasReady = this.status === 'ready';
       this.setStatus('ready');
-      const generation = ++this.sourceGeneration;
-      if (!wasReady) this.emit('event', { method: 'remote/connected', params: { generation } });
-      else this.emit('source-gap', generation);
+      if (!wasReady) this.emit('event', { method: 'remote/connected', params: {} });
     });
     desktopBridge.on('disconnected', () => {
       if (this.stopped) return;

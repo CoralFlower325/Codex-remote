@@ -10,8 +10,6 @@ import { serviceCommand, requireService, serviceControls } from './web-update-se
 import { runUpdate } from './web-update-worker.mjs';
 import { acquireUpdateLock } from '../desktop/update-transaction.mjs';
 
-import { releaseAssets } from '../desktop/fixtures/release-assets.mjs';
-
 const roots = [];
 afterEach(async () => {
   vi.useRealTimers();
@@ -29,7 +27,7 @@ async function fixture() {
   // Resolve real updater dependencies while keeping all mutations in the fixture.
   await fs.symlink(path.resolve('node_modules'), path.join(root, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
   const fetcher = vi.fn(async () => ({ ok: true, json: async () => ({
-    tag_name: 'v0.2.6', body: 'Do not send notes over HTTP', assets: releaseAssets('0.2.6')
+    tag_name: 'v0.2.6', body: 'Do not send notes over HTTP', assets: []
   }) }));
   const owned = vi.fn(async () => ({}));
   const launch = vi.fn(async () => null);
@@ -62,7 +60,7 @@ describe('web backend update authority and durable state', () => {
     await expect(f.updater.start({ ...request, token: crypto.randomUUID() })).rejects.toThrow('失效');
     f.owned.mockRejectedValueOnce(new Error('service changed'));
     await expect(f.updater.start(request)).rejects.toThrow('service changed');
-    f.fetcher.mockResolvedValue({ ok: true, json: async () => ({ tag_name: 'v0.2.7', assets: releaseAssets('0.2.7') }) });
+    f.fetcher.mockResolvedValue({ ok: true, json: async () => ({ tag_name: 'v0.2.7' }) });
     await expect(f.updater.start(request)).rejects.toThrow('最新版本已变化');
     expect(f.launch).not.toHaveBeenCalled();
   });
@@ -96,19 +94,17 @@ describe('web backend update authority and durable state', () => {
   }, 30_000);
   it('persists the job before release preparation, including preparation failure', async () => {
     const f = await fixture(), offer = await f.updater.check(), id = crypto.randomUUID();
-    let reject, entered;
-    const fetching = new Promise(resolve => { entered = resolve; });
-    f.fetcher.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; entered(); }))
+    let reject;
+    f.fetcher.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }))
       .mockRejectedValueOnce(new Error('ETIMEDOUT private-fallback-host'));
     const started = f.updater.start({ id, token: offer.token, version: '0.2.6' });
-    // The question is whether the durable record exists *before* fetching.
-    // Observe the actual fetch boundary rather than racing OS lock acquisition.
-    await Promise.race([fetching, started.then(() => { throw new Error('Unexpected early launch'); })]);
-    expect((await f.updater.status(id)).operation).toMatchObject({
+    const failed = expect(started).rejects.toThrow('ETIMEDOUT');
+    await vi.waitFor(async () => expect((await f.updater.status(id)).operation).toMatchObject({
       id, status: 'running', progress: { step: 'launch', percent: 0 }
-    });
+    }));
+    await vi.waitFor(() => expect(reject).toBeTypeOf('function'));
     reject(new Error('ETIMEDOUT private-host'));
-    await expect(started).rejects.toThrow('ETIMEDOUT');
+    await failed;
     const result = (await f.updater.status(id)).operation;
     expect(result.status).toBe('failed');
     expect(JSON.stringify(result)).not.toContain('private-host');

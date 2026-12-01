@@ -7,15 +7,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { _electron } from '../desktop/node_modules/playwright/index.mjs';
 import { manageAuthentication } from '../desktop/security.mjs';
 import { run } from '../desktop/process.mjs';
-import { releaseAssets } from '../desktop/fixtures/release-assets.mjs';
 import { releaseEndpoints } from '../desktop/release-source.mjs';
 
 const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const version = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8')).version;
 const packaged = process.env.MANAGER_PACKAGED === '1';
-const evidence = path.resolve(process.env.MANAGER_SMOKE_OUTPUT || path.join(root, 'output/manager-smoke'));
-const evidenceName = `${process.platform}-${packaged ? 'packaged' : 'source'}`;
 const fixture = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'remote-manager-smoke-')));
 const results = { platform: process.platform, arch: process.arch, packaged };
 let desktopReady = true;
@@ -34,40 +31,6 @@ async function until(read, expected, name) {
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
   throw new Error(`Manager smoke check failed: ${name}`);
-}
-async function resizeManager(application, page, width, height) {
-  const size = await application.evaluate(({ BrowserWindow }, bounds) => {
-    const win = BrowserWindow.getAllWindows()[0];
-    win.setSize(...bounds);
-    return win.getContentSize();
-  }, [width, height]);
-  // On fractional Windows scaling the renderer and native content sizes can round differently.
-  await page.waitForFunction(([w, h]) => Math.abs(innerWidth - w) <= 2 && Math.abs(innerHeight - h) <= 2,
-    size, { polling: 50, timeout: 5000 });
-}
-async function captureManager(application, page, label) {
-  await page.evaluate(() => document.fonts.ready.then(() => undefined));
-  const { width, height, scale } = await page.evaluate(() => ({ width: innerWidth, height: innerHeight, scale: devicePixelRatio }));
-  // Capture Electron's real compositor surface. CDP page.screenshot can stall after fonts are ready on Windows.
-  const image = await application.evaluate(async ({ BrowserWindow }) => {
-    const win = BrowserWindow.getAllWindows()[0];
-    if (!win.isVisible()) throw new Error('Cannot capture a hidden manager window');
-    const frame = await win.webContents.capturePage();
-    const bytes = frame.toBitmap();
-    const colors = new Set();
-    const step = Math.max(4, 4 * Math.floor(bytes.length / (4 * 65536)));
-    for (let i = 0; i + 3 < bytes.length && colors.size < 32; i += step) {
-      if (bytes[i + 3]) colors.add(bytes.readUInt32LE(i) & 0xffffff);
-    }
-    if (frame.isEmpty() || colors.size < 16) throw new Error('Manager screenshot is empty or blank');
-    return frame.toPNG().toString('base64');
-  });
-  const png = Buffer.from(image, 'base64');
-  const actual = [png.readUInt32BE(16), png.readUInt32BE(20)];
-  if (![1, scale].some(ratio => Math.abs(actual[0] - width * ratio) <= 3 && Math.abs(actual[1] - height * ratio) <= 3)) {
-    throw new Error(`Manager screenshot size ${actual.join('x')} does not match viewport ${width}x${height} at ${scale}`);
-  }
-  await fs.writeFile(path.join(evidence, `${evidenceName}-${label}.png`), png);
 }
 async function diagnosticVisible(page) {
   return page.evaluate(() => {
@@ -193,15 +156,15 @@ try {
   });
   if (!preferences.sandbox || !preferences.contextIsolation || preferences.nodeIntegration) throw new Error('Unsafe preferences');
   results.preferences = preferences;
-  await fs.mkdir(evidence, { recursive: true });
+  await fs.mkdir(path.join(root, 'output/manager-smoke'), { recursive: true });
   for (const [width, height] of [[480, 690], [400, 550], [780, 800]]) {
-    await resizeManager(application, page, width, height);
+    await application.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(...size), [width, height]);
     const layout = await page.evaluate(() => {
       const footer = document.querySelector('footer').getBoundingClientRect();
       return document.documentElement.scrollWidth <= innerWidth && footer.bottom <= innerHeight + 1;
     });
     if (!layout) throw new Error(`Layout overflow at ${width}`);
-    await captureManager(application, page, `${width}`);
+    await page.screenshot({ path: path.join(root, `output/manager-smoke/${process.platform}-${packaged ? 'packaged' : 'source'}-${width}.png`) });
   }
   results.viewports = [480, 400, 780];
   desktopReady = false;
@@ -220,10 +183,10 @@ try {
   if (await page.evaluate(async () => Boolean((await window.manager.get()).value.error))) {
     throw new Error('Desktop absence left a startup error');
   }
-  await resizeManager(application, page, 400, 550);
+  await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(400, 550));
   const warningLayout = await diagnosticVisible(page);
   if (!warningLayout) throw new Error('Desktop diagnostic layout overflow');
-  await captureManager(application, page, `desktop-unavailable`);
+  await page.screenshot({ path: path.join(root, `output/manager-smoke/${process.platform}-${packaged ? 'packaged' : 'source'}-desktop-unavailable.png`) });
   const second = path.join(fixture, 'codex-remote');
   for (const file of ['package.json', '.env', 'service-state.json', 'dist-server/server/index.js',
     'scripts/remote-control-windows.ps1', 'scripts/remote-control-macos.sh']) {
@@ -238,7 +201,7 @@ try {
   }
   await page.getByRole('combobox').waitFor();
   if (!await diagnosticVisible(page)) throw new Error('Diagnostic hidden by multiple installation choices');
-  await captureManager(application, page, `multiple-installations`);
+  await page.screenshot({ path: path.join(root, `output/manager-smoke/${process.platform}-${packaged ? 'packaged' : 'source'}-multiple-installations.png`) });
   await page.getByRole('combobox').selectOption(second);
   await until(() => page.evaluate(async () => (await window.manager.get()).value.root), second, 'selected discovered installation');
   await until(() => page.evaluate(async () => (await window.manager.get()).value.busy), '', 'selection finished');
@@ -307,12 +270,12 @@ try {
   if (!checked.ok) throw new Error(checked.error);
   if (await page.evaluate(() => window.__managerMarker) !== 'retained') throw new Error('Current-version check reloaded');
   results.currentCheckPreservesWindow = true;
-  await application.evaluate(({ net }, { endpoints, assets }) => {
+  await application.evaluate(({ net }, endpoints) => {
     const original = net.fetch.bind(net);
     net.fetch = (url, options) => endpoints.includes(String(url))
-      ? Promise.resolve(new Response(JSON.stringify({ tag_name: 'v99.0.0', assets, body: 'Synthetic long release notes that belong on the update page.' })))
+      ? Promise.resolve(new Response(JSON.stringify({ tag_name: 'v99.0.0', body: 'Synthetic long release notes that belong on the update page.' })))
       : original(url, options);
-  }, { endpoints: releaseEndpoints, assets: releaseAssets('99.0.0') });
+  }, releaseEndpoints);
   const available = await page.evaluate(() => window.manager.check());
   if (!available.ok) throw new Error(available.error);
   await page.getByRole('button', { name: '版本更新', exact: true }).click();
@@ -339,7 +302,7 @@ try {
   await page.getByRole('alert').filter({ hasText: '两次输入的密码不一致' }).waitFor();
   await page.getByRole('button', { name: '清除操作提示' }).click();
   await page.getByLabel('确认新密码', { exact: true }).fill('synthetic changed password');
-  await captureManager(application, page, `security`);
+  await page.screenshot({ path: path.join(root, `output/manager-smoke/${process.platform}-${packaged ? 'packaged' : 'source'}-security.png`) });
   await application.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0 }); });
   await page.getByRole('button', { name: '保存密码', exact: true }).click();
   await until(() => page.evaluate(async () => (await window.manager.get()).value.busy), '', 'cancelled password change');
@@ -399,10 +362,10 @@ try {
     publicEntry: { configured: true, reachable: false, state: 'http-error', detail: '公网入口返回 HTTP 530。' } } });
   await page.getByRole('button', { name: '修复公网连接', exact: true }).waitFor();
   for (const [width, height] of [[400, 550], [480, 690]]) {
-    await resizeManager(application, page, width, height);
+    await application.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(...size), [width, height]);
     const overflow = await page.locator('.health').evaluate(element => element.scrollWidth > element.clientWidth);
     if (overflow) throw new Error('External tunnel repair controls overflow');
-    await captureManager(application, page, `external-repair-${width}`);
+    await page.screenshot({ path: path.join(root, `output/manager-smoke/${process.platform}-${packaged ? 'packaged' : 'source'}-external-repair-${width}.png`) });
   }
   results.externalTunnelRepairLayout = true;
   await application.evaluate(({ BrowserWindow }, value) => {
@@ -421,7 +384,7 @@ try {
   await page.getByRole('progressbar', { name: '更新进度' }).waitFor();
   await new Promise((resolve) => setTimeout(resolve, 5500));
   for (const [width, height] of [[400, 550], [480, 690], [780, 800]]) {
-    await resizeManager(application, page, width, height);
+    await application.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(...size), [width, height]);
     if (await page.getByRole('progressbar').getAttribute('value') !== '18') throw new Error('Wrong progress value');
     const visible = await page.evaluate(() => {
       const content = document.querySelector('.content').getBoundingClientRect();
@@ -432,7 +395,7 @@ try {
     });
     if (!visible) throw new Error('Update progress hidden or overflowing');
     if (!await page.locator('.actions button').first().isDisabled()) throw new Error('Update controls not locked');
-    await captureManager(application, page, `progress-${width}`);
+    await page.screenshot({ path: path.join(root, `output/manager-smoke/${process.platform}-${packaged ? 'packaged' : 'source'}-progress-${width}.png`) });
   }
   await application.evaluate(({ BrowserWindow }, value) => {
     const contents = BrowserWindow.getAllWindows()[0].webContents;
@@ -461,7 +424,7 @@ try {
   results.closeToTray = true;
   results.errors = errors;
   if (errors.length) throw new Error(errors.join('\n'));
-  await fs.writeFile(path.join(evidence, `${evidenceName}.json`), JSON.stringify(results, null, 2), 'utf8');
+  await fs.writeFile(path.join(root, `output/manager-smoke/${process.platform}-${packaged ? 'packaged' : 'source'}.json`), JSON.stringify(results, null, 2), 'utf8');
   console.log(JSON.stringify(results));
 } finally {
   if (application && process.platform === 'darwin') {

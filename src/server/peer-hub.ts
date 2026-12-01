@@ -34,7 +34,7 @@ function validMessage(value: unknown): value is ClientMessage {
       Number.isSafeInteger(message.after) && (message.after as number) >= 0;
     case 'rpc': return id(message.id) && (message.actionId === undefined ||
       typeof message.actionId === 'string' && /^[a-f0-9-]{36}$/i.test(message.actionId)) &&
-      typeof message.method === 'string' && (isAllowedRpcMethod(message.method) || message.method === 'remote/queue/steer') &&
+      typeof message.method === 'string' && isAllowedRpcMethod(message.method) &&
       (message.params === undefined || message.params !== null && typeof message.params === 'object' && !Array.isArray(message.params));
     case 'server.request.respond': return id(message.requestId) || typeof message.requestId === 'number' &&
       Number.isSafeInteger(message.requestId);
@@ -51,7 +51,7 @@ interface PeerServices {
   historyCache?: Pick<ThreadHistoryCache, 'action'>;
   ephemeralChats: EphemeralChats<RemotePeer>;
   pushNotifications: Pick<PushNotifications, 'watch'>;
-  queueDispatcher: Pick<QueueDispatcher, 'track'> & Partial<Pick<QueueDispatcher, 'guide' | 'start' | 'rememberInput' | 'legacyQueuedInput' | 'alreadyCleaned'>>;
+  queueDispatcher: Pick<QueueDispatcher, 'track'>;
   sessionConnections: SessionConnections;
   actionLedger?: ActionLedger;
 }
@@ -70,7 +70,6 @@ export function createPeerHub({ codexBridge, eventJournal, questionTracker, meta
       type: 'hello',
       connectedAt: new Date().toISOString(),
       codexAvailable: true,
-      queueGuide: Boolean(queueDispatcher.guide),
       binary: codexBridge.getBinary()
     });
     send(socket, {
@@ -146,34 +145,8 @@ export function createPeerHub({ codexBridge, eventJournal, questionTracker, meta
           throw new NativeRpcError({ code: -32001, message: 'Desktop 尚未连接，此操作没有发送。请先恢复主机连接再试。' });
         }
         const params = message.params as { ephemeral?: boolean; threadId?: string;
-          clientUserMessageId?: string; input?: unknown[]; expectedTurnId?: string; queuedSubmissionId?: string } | undefined;
+          clientUserMessageId?: string; input?: unknown[]; expectedTurnId?: string } | undefined;
         const dispatch = async () => {
-          const id = (s: unknown): s is string => typeof s === 'string' && s.length > 0 && s.length <= 1024;
-          if (message.method === 'remote/queue/steer') {
-            if (!queueDispatcher.guide || !id(params?.threadId) || !id(params.queuedSubmissionId) ||
-                !id(params.expectedTurnId) || !id(params.clientUserMessageId)) {
-              throw new NativeRpcError({ code: -32602, message: '待发消息标识无效，未发送。' });
-            }
-            return queueDispatcher.guide(params.threadId, params.queuedSubmissionId, params.expectedTurnId, params.clientUserMessageId, params.input);
-          }
-          if (message.method === 'thread/queue/delete' && id(params?.threadId) && id(params.queuedSubmissionId) &&
-              queueDispatcher.alreadyCleaned?.(params.threadId, params.queuedSubmissionId)) return { deleted: true };
-          if (message.method === 'thread/queue/start' && queueDispatcher.start) {
-            if (!id(params?.threadId) || !id(params.queuedSubmissionId)) throw new NativeRpcError({ code: -32602, message: '待发消息标识无效。' });
-            return queueDispatcher.start(params.threadId, params.queuedSubmissionId);
-          }
-          if (message.method === 'thread/queue/add' && id(params?.threadId) && id(params.clientUserMessageId))
-            queueDispatcher.rememberInput?.(params.threadId, params.clientUserMessageId);
-          if (message.method === 'turn/steer' && id(params?.threadId) && id(params.clientUserMessageId) &&
-              queueDispatcher.legacyQueuedInput?.(params.threadId, params.clientUserMessageId)) {
-            if (!queueDispatcher.guide || !id(params.expectedTurnId) || !Array.isArray(params.input)) {
-              throw new NativeRpcError({ code: -32094, message: '无法确定待发项，消息没有重新发送。' });
-            }
-            const receipt = await queueDispatcher.guide(params.threadId, null, params.expectedTurnId, params.clientUserMessageId, params.input);
-            if (receipt.cleanup !== 'confirmed') throw new NativeRpcError({ code: -32095,
-              message: '引导已提交，但待发项未确认移除。请在 Desktop 核对，不能重新引导。' });
-            return {};
-          }
           const result = await metadataReader.read(message.method, message.params ?? {});
           if ((message.method === 'turn/start' || message.method === 'turn/steer') &&
               params?.threadId && params.clientUserMessageId && params.input) {
@@ -205,7 +178,7 @@ export function createPeerHub({ codexBridge, eventJournal, questionTracker, meta
           if (thread && isTaskThread(thread)) pushNotifications.watch(thread.id);
         }
         if (message.method === 'thread/unsubscribe' && params?.threadId) ephemeralChats.remove(params.threadId);
-        if (message.method === 'thread/queue/add' && params?.threadId) void Promise.resolve(queueDispatcher.track(params.threadId)).catch(() => console.warn('[queue] Native queue registration unavailable.'));
+        if (message.method === 'thread/queue/add' && params?.threadId) void queueDispatcher.track(params.threadId);
         send(socket, { type: 'rpc.result', id: message.id, result });
       } catch (error) {
         send(socket, {

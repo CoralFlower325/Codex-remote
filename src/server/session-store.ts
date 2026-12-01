@@ -53,10 +53,9 @@ export function sessionRegistered(dataDir: string, sid: string, generation: stri
     fs.existsSync(path.join(folder, `${id}.revoked`))) return false;
   try {
     const file = path.join(folder, `${id}.json`);
-    const idleMs = Date.now() - fs.statSync(file).mtimeMs;
-    if (idleMs > config.sessionIdleHours * 60 * 60_000) return false;
+    if (Date.now() - fs.statSync(file).mtimeMs > config.sessionIdleHours * 60 * 60_000) return false;
     // Touch metadata separately from revocation so concurrent reads cannot revive a device.
-    if (idleMs > 60_000) fs.utimesSync(file, new Date(), new Date());
+    if (Date.now() - fs.statSync(file).mtimeMs > 60_000) fs.utimesSync(file, new Date(), new Date());
   } catch { return false; }
   return true;
 }

@@ -1,16 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { managerBaseline, managerReleasePlan } from './manager-release-plan.mjs';
+import { managerReleasePlan } from './manager-release-plan.mjs';
 
 describe('independent manager releases', () => {
-  it('uses the independent stable manager tag, ignoring Remote and archived AU tags', () => {
-    const tags = ['v3.2.9', 'manager-v0.3.3', 'manager-v0.3.2', 'manager-v0.2.3','manager-v0.2.1'];
-    expect(managerBaseline(tags, '0.3.3', 'manager-v0.3.3')).toBe('manager-v0.3.2');
-    expect(managerBaseline(tags, '0.3.3')).toBe('manager-v0.3.3');
-    expect(managerBaseline(tags.slice(-2), '0.3.3')).toBeUndefined();
-    for (const ref of ['manager-v0.2.1', 'manager-v0.3.4', 'v0.3.3']) {
-      expect(() => managerBaseline(tags, '0.3.3', ref)).toThrow();
-    }
-  });
   it('skips packaging for Remote-only changes', () => {
     expect(managerReleasePlan('0.2.0', '0.2.0',
       ['src/client/Workspace.tsx', 'package.json', 'docs/desktop-manager.md']))

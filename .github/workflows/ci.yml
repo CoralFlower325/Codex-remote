@@ -73,7 +73,7 @@ jobs:
           path: |
             output/acceptance/browser.json
             output/playwright/audit-ui
-            output/playwright/composer-029
+            output/playwright/composer-028
             output/playwright/review-followup
             output/playwright/web-update-029
             output/playwright/preview-security
