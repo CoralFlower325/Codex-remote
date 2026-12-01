@@ -3,15 +3,12 @@ import { createComposerDrafts, type ComposerInput } from '../composer-drafts';
 
 const DraftsContext = createContext<ReturnType<typeof createComposerDrafts> | null>(null);
 
-const browserStorage = {
-  getItem: (key: string) => sessionStorage.getItem(key),
-  setItem: (key: string, value: string) => sessionStorage.setItem(key, value),
-  removeItem: (key: string) => sessionStorage.removeItem(key)
-};
-
-export function createBrowserComposerDrafts(authenticated = true) {
-  const drafts = createComposerDrafts(authenticated ? browserStorage : undefined);
-  return { ...drafts, authorize: () => drafts.restoreFrom(browserStorage) };
+export function createBrowserComposerDrafts() {
+  return createComposerDrafts({
+    getItem: key => sessionStorage.getItem(key),
+    setItem: (key, value) => sessionStorage.setItem(key, value),
+    removeItem: key => sessionStorage.removeItem(key)
+  });
 }
 
 export function ComposerDrafts({ children, value }: {

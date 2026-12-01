@@ -101,7 +101,6 @@ async function settle() {
 }
 
 function synchronizeConnection() {
-  connection.options.onMessage({ type: 'hello', queueGuide: true });
   connection.options.onMessage({ type: 'bridge.status', status: 'ready' });
   connection.options.onMessage({ type: 'sync.ready', epoch: 'synthetic', sequence: 0, resumed: true });
 }
@@ -424,10 +423,9 @@ describe('optimistic new-turn sends', () => {
     connection.options.onSocket({ readyState: 1, send: (payload: string) => {
       const message = JSON.parse(payload);
       if (message.type !== 'rpc') return;
-      if (message.method === 'remote/queue/steer') steerMessage = message;
+      if (message.method === 'turn/steer') steerMessage = message;
       else connection.options.onMessage({ type: 'rpc.result', id: message.id, result: {} });
     } });
-    connection.options.onMessage({ type: 'hello', queueGuide: true });
     const queuedMessage = { id: 'native-q', clientUserMessageId: 'queued-client-id',
       input: [{ type: 'text', text: 'Queued steer', text_elements: [] }] } as QueuedSubmission;
     const pending = f.remote.steerQueued(thread.id, 'active-native-turn', queuedMessage);
@@ -438,7 +436,7 @@ describe('optimistic new-turn sends', () => {
       content: [{ type: 'text', text: 'Queued steer' }] });
     expect(steerMessage.params).toMatchObject({ threadId: thread.id,
       expectedTurnId: 'active-native-turn', clientUserMessageId: 'queued-client-id' });
-    connection.options.onMessage({ type: 'rpc.result', id: steerMessage.id, result: { cleanup: 'confirmed' } });
+    connection.options.onMessage({ type: 'rpc.result', id: steerMessage.id, result: {} });
     await pending;
     await settle();
     expect(f.remote.items.filter(item => item.type === 'userMessage')).toHaveLength(1);
@@ -982,19 +980,6 @@ describe('cached history verification', () => {
     expect(f.remote.items.at(-1)?.id).toBe(lastRetainedId);
     expect(f.remote.viewingHistory).toBe(true);
   });
-  it('checks only the watched tail when the Desktop source changes without a browser disconnect', async () => {
-    const calls: string[] = [];
-    const f=fixture(path => {
-      calls.push(String(path));
-      return String(path).includes('/thread/open?') || String(path).includes('/thread/timings?') ? json(page) : new Promise(()=>{});
-    });
-    await f.remote.openThread(thread.id); await settle();
-    calls.length=0;
-    connection.options.onMessage({type:'event',method:'remote/sourceGap',params:{generation:2}});
-    await settle(); await settle();
-    expect(calls.filter(p=>p.includes('/thread/open?'))).toHaveLength(1);
-    expect(calls.some(p=>p.startsWith('/api/threads?') || p.startsWith('/api/metadata'))).toBe(false);
-  });
   it('does not start a tail refresh while an upward history gesture is active', async () => {
     let openReads = 0;
     const f = fixture(path => String(path).includes('/thread/open?')
@@ -1053,18 +1038,6 @@ describe('subagent native history verification', () => {
     return { get chats() { return chats; },
       emit(method: string, params: Record<string, unknown>) { listeners.forEach(listener => listener(method, params)); } };
   }
-  it('reconciles a watched child after a source gap without replacing pagination or resuming the child', async () => {
-    let version='old tail';
-    const calls: string[]=[];
-    const f=childFixture(path=>{calls.push(String(path)); return String(path).includes('/timings?') ? json(timingPage) : json(page(version));});
-    f.chats.open(child); await settle();
-    const cursor=f.chats.chats[0]?.cursor;
-    version='reconciled tail'; calls.length=0;
-    f.emit('remote/sourceGap',{ generation:2 }); await settle(); await settle();
-    expect(calls.filter(p=>p.includes('fresh=1'))).toHaveLength(2);
-    expect(f.chats.chats[0]?.cursor).toBe(cursor);
-    expect(f.chats.chats[0]?.items[0]).toMatchObject({text:version});
-  });
   it('revalidates stale child text and timings without replacing native timing metadata with the text-only page', async () => {
     let finish!: (response: Response) => void;
     const fetcher = vi.fn<typeof fetch>(path => {

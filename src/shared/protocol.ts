@@ -9,7 +9,7 @@ export type ClientMessage =
   | { type: 'ping' };
 
 export type ServerMessage = (
-  | { type: 'hello'; connectedAt: string; codexAvailable: boolean; binary: string; queueGuide?: boolean }
+  | { type: 'hello'; connectedAt: string; codexAvailable: boolean; binary: string }
   | { type: 'rpc.result'; id: string; result: unknown }
   | { type: 'rpc.error'; id: string; error: { code?: number; message: string; data?: unknown } }
   | { type: 'event'; method: string; params: unknown }

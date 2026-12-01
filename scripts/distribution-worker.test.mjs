@@ -19,23 +19,6 @@ describe('bounded official release distribution', () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
-  it('serves the matching independent manager release and preserves the legacy mixed-version path', async () => {
-    for (const path of ['/releases/download/manager-v0.3.3/Codex-Remote-Manager-0.3.3-win-x64.exe',
-      '/releases/download/manager-v0.3.3/Codex-Remote-Manager-0.3.3-mac-arm64.dmg',
-      '/releases/download/v0.2.31/Codex-Remote-Manager-0.2.9-win-x64.exe']) {
-      const fetcher = vi.fn(async () => new Response(null, { headers: { 'Content-Length': '8' } }));
-      expect((await handleDistribution(new Request(origin + path, { method: 'HEAD' }), { fetcher })).status).toBe(200);
-      expect(fetcher.mock.calls[0][0]).toBe('https://github.com/CoralFlower325/Codex-remote' + path);
-    }
-    for (const path of ['/releases/download/manager-v0.3.3/Codex-Remote-Manager-0.3.2-win-x64.exe',
-      '/releases/download/manager-v0.3.3/codex-remote-runtime-0.3.3-win32-x64.json',
-      '/releases/download/manager-v0.2.1/Codex-Remote-Manager-0.2.1-win-x64.exe']) {
-      const fetcher = vi.fn();
-      expect((await handleDistribution(new Request(origin + path), { fetcher })).status).toBe(404);
-      expect(fetcher).not.toHaveBeenCalled();
-    }
-  });
-
   it('fetches only fixed official metadata, strips secrets and caches checked JSON for 60 seconds', async () => {
     let saved;
     const cache = { match: vi.fn(async () => saved?.clone()), put: vi.fn(async (_key, value) => { saved = value; }) };

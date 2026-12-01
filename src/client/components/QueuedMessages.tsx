@@ -72,7 +72,7 @@ export function QueuedMessages({ transport, threadId, activeTurnId, connected, r
     const load = () => { void refresh().catch(error => { if (!disposed && !isAbortedRequest(error)) onError(error); }); };
     load();
     const unsubscribe = transport.subscribe((method, params) => {
-      if (method === 'remote/sourceGap' || params.threadId === threadId && ['thread/queue/changed', 'turn/started', 'turn/completed'].includes(method)) load();
+      if (params.threadId === threadId && ['thread/queue/changed', 'turn/started', 'turn/completed'].includes(method)) load();
     });
     return () => { disposed = true; controller.abort(); version.current++; unsubscribe(); };
   }, [readable, connected, threadId, transport, refreshToken]);
@@ -100,19 +100,23 @@ export function QueuedMessages({ transport, threadId, activeTurnId, connected, r
         if (action === 'send') {
           const turnId = turnRef.current;
           if (turnId && onSteerQueued) {
+            // Optimistic path: the message appears in the timeline at once
+            // via remote.steerQueued, reusing this submission's own
+            // clientUserMessageId. The steer is the point of no return, so
+            // queue cleanup afterwards never reports a failure: the native
+            // queue read re-asserts the truth on its next refresh.
             await onSteerQueued(message);
+            await transport.rpc('thread/queue/delete', { threadId, queuedSubmissionId: message.id })
+              .catch(() => null);
             setMessages(current => current.filter(entry => entry.id !== message.id));
             return;
           }
-          if (turnId) {
-            const receipt = await transport.rpc<{ cleanup: string }>('remote/queue/steer', {
-              threadId, expectedTurnId: turnId, queuedSubmissionId: message.id,
-              clientUserMessageId: message.clientUserMessageId, input: message.input
-            });
-            if (receipt.cleanup !== 'confirmed') throw new Error('引导已提交，待发项未确认移除，请在 Desktop 核对。');
-            setMessages(current => current.filter(entry => entry.id !== message.id));
-          } else await transport.rpc('thread/queue/start', { threadId, queuedSubmissionId: message.id });
-          return;
+          if (turnId) await transport.rpc('turn/steer', {
+            threadId, expectedTurnId: turnId, input: message.input,
+            clientUserMessageId: message.clientUserMessageId
+          });
+          else await transport.rpc('thread/queue/start', { threadId, queuedSubmissionId: message.id });
+          if (!turnId) return;
         }
         if (action === 'side') onOpenSideChat(message.input);
         const result = await transport.rpc<{ deleted: boolean }>('thread/queue/delete', { threadId, queuedSubmissionId: message.id });
@@ -142,9 +146,9 @@ export function QueuedMessages({ transport, threadId, activeTurnId, connected, r
         <button className="icon-button" type="button" aria-label="取消编辑" onClick={() => setEditing(null)}><X size={15} /></button>
       </form> : <>
         {pending ? <LoaderCircle size={15} className="spin" aria-hidden="true" /> : <ListEnd size={15} aria-hidden="true" />}
-        <span className="queued-message-text" title={queuedDraft(message.input).text}>{message.remoteHold ? '待核对 · ' : ''}{queuedDraft(message.input).text ||
+        <span className="queued-message-text" title={queuedDraft(message.input).text}>{queuedDraft(message.input).text ||
           queuedDraft(message.input).attachments.find(attachment => attachment.kind === 'document')?.name || '附件或技能'}</span>
-        <button type="button" className="queued-steer" disabled={pending || message.remoteHold || !connected || Boolean(busy)}
+        <button type="button" className="queued-steer" disabled={pending || !connected || Boolean(busy)}
           onClick={() => void act(message, 'send')}><CornerDownRight size={14} />{activeTurnId ? '引导' : '发送'}</button>
         <button type="button" className="icon-button" aria-label="删除待发消息" title="删除待发消息"
           disabled={pending || !connected || Boolean(busy)} onClick={() => void act(message, 'delete')}><Trash2 size={14} /></button>

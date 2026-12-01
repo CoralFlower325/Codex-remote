@@ -323,7 +323,6 @@ try {
       throw error;
     } finally { await context.close(); }
   }
-  assert.ok(results.length, `No viewport matched: ${only ?? '(empty matrix)'}`);
   await fs.writeFile(`${output}/results.json`, JSON.stringify(results, null, 2), 'utf8');
   console.log(JSON.stringify(results));
 } finally {

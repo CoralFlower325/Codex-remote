@@ -2,10 +2,23 @@ import type { ModelInfo } from './types';
 import { modelDisplayName, reasoningLabel } from './workspace-model';
 import type { ThreadSettingsPatch } from './remote-contracts';
 
-import { collaborationMode } from './slash-commands';
-import type { DesktopModelDefaults } from '../shared/project-settings';
-export { EMPTY_DESKTOP_MODEL_DEFAULTS, desktopModelDefaultsFromConfig, type DesktopModelDefaults } from '../shared/project-settings';
+export interface DesktopModelDefaults {
+  model: string | null;
+  reasoningEffort: string | null;
+}
+export const EMPTY_DESKTOP_MODEL_DEFAULTS: DesktopModelDefaults = {
+  model: null,
+  reasoningEffort: null
+};
 
+export function desktopModelDefaultsFromConfig(value: unknown): DesktopModelDefaults {
+  if (!value || typeof value !== 'object') return EMPTY_DESKTOP_MODEL_DEFAULTS;
+  const config = value as Record<string, unknown>;
+  return {
+    model: boundedConfigString(config.model),
+    reasoningEffort: boundedConfigString(config.model_reasoning_effort)
+  };
+}
 export function newThreadOverrides(
   explicitModel: string,
   explicitEffort: string
@@ -16,15 +29,20 @@ export function newThreadOverrides(
   };
 }
 
-export function newThreadEffortSelection(requested: string, defaults: DesktopModelDefaults): string {
-  return requested === defaults.reasoningEffort ? '' : requested;
-}
-
-export function newThreadModelSelection(
-  requested: string, effort: string, defaults: DesktopModelDefaults
+export function newThreadSelection(
+  explicitModel: string,
+  explicitEffort: string,
+  requestedModel: string,
+  requestedEffort: string,
+  desktopDefaults: DesktopModelDefaults
 ): { model: string; effort: string } {
-  if (!requested || requested === defaults.model) return { model: '', effort: '' };
-  return { model: requested, effort };
+  const model = !requestedModel || requestedModel === desktopDefaults.model ? '' : requestedModel;
+  const effort = !requestedEffort || requestedEffort === desktopDefaults.reasoningEffort ? '' : requestedEffort;
+  const inheriting = !model;
+  return {
+    model,
+    effort: inheriting ? '' : effort
+  };
 }
 
 export function newThreadModelLabel(
@@ -76,12 +94,10 @@ export function newThreadEffortLabel(
   return `跟随桌面 · ${effort}`;
 }
 
-export function newThreadSettings(mode: 'default' | 'plan', model: string, effort: string, defaults: DesktopModelDefaults): ThreadSettingsPatch {
-  const overrides = newThreadOverrides(model, effort);
-  if (mode === 'default') return overrides;
-  const planModel = model || defaults.model;
-  if (!planModel) throw new Error('请先选择可用模型。');
-  return { ...overrides, collaborationMode: collaborationMode('plan', planModel, effort || defaults.reasoningEffort) };
+function boundedConfigString(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const text = value.trim();
+  return text && text.length <= 256 ? text : null;
 }
 
 function fallbackEffortLabel(value: string): string {

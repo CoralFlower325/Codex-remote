@@ -42,20 +42,19 @@ import { useSideChats } from './useSideChats';
 import { useWorkspaceLocation } from './useWorkspaceLocation';
 import { ProjectRootPicker } from './components/ProjectRootPicker';
 import { readProjectRoots, rememberProjectRoot, selectedProjectRoot, threadProject } from './project-roots';
-import { sendTransferredComposerDraft, type ComposerInput } from './composer-drafts';
+import { clearComposerDraftContext, sendTransferredComposerDraft, type ComposerInput } from './composer-drafts';
 import { clearActionIntents } from './action-intents';
-import { chosenPermission, type PermissionChoice } from './project-settings';
 import { projectRemoteViews } from './remote-contracts';
 import { HomeView } from './components/HomeView';
 import { ThreadScreen } from './components/ThreadScreen';
 import { useResponsiveLayout } from './useResponsiveLayout';
 import {
+  EMPTY_DESKTOP_MODEL_DEFAULTS,
   newThreadEffortLabel,
   newThreadControlModelLabel,
   newThreadModelLabel,
-  newThreadSettings,
-  newThreadModelSelection,
-  newThreadEffortSelection
+  newThreadOverrides,
+  newThreadSelection
 } from './new-thread-defaults';
 import './styles/audit-followup.css';
 
@@ -72,8 +71,8 @@ const TerminalPanel = lazy(() => import('./components/TerminalPanel'));
 export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRequest,
   startupError, onStartupRetry }: WorkspaceProps) {
   const remote = useRemote({ authenticated, onAuthExpired, bootstrap, bootstrapRequest });
-  const [composerDrafts] = useState(() => createBrowserComposerDrafts(authenticated));
-  useEffect(() => { if (authenticated) composerDrafts.authorize(); }, [authenticated, composerDrafts]);
+  const views = projectRemoteViews(remote);
+  const [composerDrafts] = useState(createBrowserComposerDrafts);
   useEffect(() => { markStartup('shell'); }, []);
   const layout = useResponsiveLayout();
   const [search, setSearch] = useState('');
@@ -88,7 +87,7 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
   const [terminalRootRequest, setTerminalRootRequest] = useState<string | null>(null);
   const [newTaskModel, setNewTaskModel] = useState('');
   const [newTaskEffort, setNewTaskEffort] = useState('');
-  const [newTaskPermissions, setNewTaskPermissions] = useState<PermissionChoice | null>(null);
+  const [newTaskPermissions, setNewTaskPermissions] = useState('');
   const [composerFocusRequest, setComposerFocusRequest] = useState(0);
   const [taskMenuOpen, setTaskMenuOpen] = useState(false);
   const [renameDraft, setRenameDraft] = useState<string | null>(null);
@@ -161,19 +160,16 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
   }, []);
 
   const activeThread = remote.activeThread;
+  const desktopDefaults = remote.desktopModelDefaults ?? EMPTY_DESKTOP_MODEL_DEFAULTS;
+  const inheritedModel = desktopDefaults.model ?? '';
+  const inheritedEffort = desktopDefaults.reasoningEffort ?? '';
+  const effectiveModel = activeThread?.model || inheritedModel;
+  const activeModelInfo = findModelInfo(remote.models, effectiveModel, activeThread?.modelProvider) ?? undefined;
+  const activeEffort = activeThread ? activeThread.reasoningEffort ?? '' : inheritedEffort;
+  const effectivePermissions = activeThread?.permissionProfile || newTaskPermissions || remote.defaultPermissionProfile || '';
   const currentProject = activeThread ? threadProject(activeThread, remote.projects)
     : remote.projects.find(project => project.id === selectedProjectId);
   const permissionCwd = activeThread?.cwd || selectedProjectRoot(currentProject, projectRoots);
-  const views = projectRemoteViews(remote, permissionCwd);
-  const desktopDefaults = views.permissions.desktopModelDefaults;
-  const explicitPermission = chosenPermission(newTaskPermissions, views.permissions, permissionCwd);
-  const inheritedModel = desktopDefaults.model ?? '';
-  const inheritedEffort = desktopDefaults.reasoningEffort ?? '';
-  const effectiveModel = activeThread ? activeThread.model || inheritedModel : newTaskModel || inheritedModel;
-  const activeModelInfo = findModelInfo(remote.models, effectiveModel, activeThread?.modelProvider) ?? undefined;
-  const activeEffort = activeThread ? activeThread.reasoningEffort ?? '' : newTaskEffort || inheritedEffort;
-  const effectivePermissions = (activeThread ? activeThread.permissionProfile : explicitPermission)
-    || views.permissions.defaultPermissionProfile || '';
   const effectiveMode = activeThread ? activeThread.collaborationMode?.mode ?? 'default' : newTaskMode;
   const hasSavedThread = Boolean(activeThread) && !remote.isNewThread && !remote.showArchived && remote.threadReady;
   const commandProps = {
@@ -280,7 +276,6 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
     if (projectId !== undefined) setSelectedProjectId(projectId);
     setSidebarOpen(false);
     setNewTaskMode('default');
-    setNewTaskPermissions(null);
     setNewTaskModel('');
     setNewTaskEffort('');
     setPendingPlan(null);
@@ -299,7 +294,7 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
   async function changeModel(model: string) {
     const info = findModelInfo(remote.models, model);
     if (!activeThread) {
-      const selection = newThreadModelSelection(model, newTaskEffort, desktopDefaults);
+      const selection = newThreadSelection(newTaskModel, newTaskEffort, model, newTaskEffort, desktopDefaults);
       setNewTaskModel(selection.model);
       setNewTaskEffort(selection.effort);
       if (newTaskEffort && !reasoningOptionsForModel(info).some(option => option.value === newTaskEffort)) {
@@ -318,7 +313,8 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
 
   async function changeEffort(effort: string) {
     if (!activeThread) {
-      setNewTaskEffort(newThreadEffortSelection(effort, desktopDefaults));
+      const selection = newThreadSelection(newTaskModel, newTaskEffort, newTaskModel, effort, desktopDefaults);
+      setNewTaskEffort(selection.effort);
       return;
     }
     await remote.setThreadSettings(activeThread.id, {
@@ -330,7 +326,7 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
 
   async function changePermissions(permissions: string) {
     if (!activeThread) {
-      setNewTaskPermissions({ cwd: permissionCwd ?? '', id: permissions });
+      setNewTaskPermissions(permissions);
       return;
     }
     await remote.setThreadSettings(activeThread.id, { permissions });
@@ -363,7 +359,7 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
       const mode = argument === 'off' ? 'default' : argument === 'on' || argument ? 'plan' : effectiveMode === 'plan' ? 'default' : 'plan';
       const available = await remote.listModes();
       if (!available.data.some((entry) => entry.mode === mode)) throw new Error('当前 Codex 没有提供该协作模式。');
-      if ((activeThread || mode === 'plan') && !effectiveModel) throw new Error('请先选择可用模型。');
+      if (!effectiveModel) throw new Error('请先选择可用模型。');
       if (activeThread && remote.activeTurnId) {
         setPendingPlan({ threadId: activeThread.id, mode });
         setCommandNotice(mode === 'plan' ? '当前任务结束后切换到计划模式' : '当前任务结束后退出计划模式');
@@ -382,10 +378,11 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
         const thread = await remote.createThread({
           ...(cwd ? { cwd } : {}),
           ...(project?.id ? { projectId: project.id } : {}),
-          ...newThreadSettings(newTaskMode, newTaskModel, newTaskEffort, desktopDefaults),
-          ...(explicitPermission ? { permissions: explicitPermission } : {})
+          ...newThreadOverrides(newTaskModel, newTaskEffort),
+          ...(newTaskMode === 'plan'
+            ? { collaborationMode: collaborationMode('plan', effectiveModel, activeEffort || null) } : {}),
+          ...(effectivePermissions ? { permissions: effectivePermissions } : {})
         });
-        if (!composerDrafts.isCurrent()) throw new Error('登录状态已失效。');
         await remote.setGoal(thread.id, { objective, status: 'active' });
       }
       setCommandNotice('目标已启动');
@@ -404,16 +401,22 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
   async function submitHome(text: string, attachments: ComposerAttachment[], skills: SkillInfo[], submitted?: ComposerInput) {
     const project = remote.projects.find((entry) => entry.id === selectedProjectId);
     const cwd = selectedProjectRoot(project, projectRoots);
-    const settings = newThreadSettings(newTaskMode, newTaskModel, newTaskEffort, desktopDefaults);
+    const overrides = newThreadOverrides(newTaskModel, newTaskEffort);
     const thread = await remote.createThread({
       ...(cwd ? { cwd } : {}),
       ...(project?.id ? { projectId: project.id } : {}),
-      ...settings,
-      ...(explicitPermission ? { permissions: explicitPermission } : {})
+      ...overrides,
+      ...(newTaskMode === 'plan'
+        ? { collaborationMode: collaborationMode('plan', effectiveModel, activeEffort || null) } : {}),
+      ...(effectivePermissions ? { permissions: effectivePermissions } : {})
     });
     await sendTransferredComposerDraft(composerDrafts, 'home', thread.id, submitted ?? { text, attachments, skills },
       async () => {
-        await remote.sendTurn(thread.id, text, settings, attachments, skills);
+        await remote.sendTurn(thread.id, text, {
+          ...overrides,
+          ...(newTaskMode === 'plan'
+            ? { collaborationMode: collaborationMode('plan', effectiveModel, activeEffort || null) } : {})
+        }, attachments, skills);
       });
   }
 
@@ -439,6 +442,7 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
     try {
       await unlinkDeviceNotifications();
       await api('/api/auth/logout', { method: 'POST', timeoutMs: 8000 });
+      clearComposerDraftContext();
       clearActionIntents();
       onAuthExpired();
     } catch (error) {
@@ -659,20 +663,20 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
             inheritedModel={inheritedModel}
             inheritedEffort={inheritedEffort}
             modelLabel={newThreadModelLabel(remote.models, newTaskModel, desktopDefaults,
-              views.permissions.desktopModelDefaultsLoading)}
+              remote.desktopModelDefaultsLoading)}
             controlModelLabel={newThreadControlModelLabel(remote.models, newTaskModel, desktopDefaults,
-              views.permissions.desktopModelDefaultsLoading)}
+              remote.desktopModelDefaultsLoading)}
             effortLabel={newThreadEffortLabel(remote.models, newTaskEffort, newTaskModel, desktopDefaults,
-              views.permissions.desktopModelDefaultsLoading)}
+              remote.desktopModelDefaultsLoading)}
             desktopModelDefaults={desktopDefaults}
-            desktopModelDefaultsLoading={views.permissions.desktopModelDefaultsLoading}
+            desktopModelDefaultsLoading={remote.desktopModelDefaultsLoading}
             permissionsValue={effectivePermissions}
             cwdChanging={changingRoot}
             onPermissionsChange={changePermissions}
             focusRequest={composerFocusRequest}
             onProjectChange={(projectId) => {
               setSelectedProjectId(projectId);
-              setNewTaskPermissions(null);
+              setNewTaskPermissions('');
               setComposerFocusRequest((value) => value + 1);
             }}
             onModelChange={changeModel}

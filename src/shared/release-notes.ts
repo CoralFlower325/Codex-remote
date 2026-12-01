@@ -2,12 +2,6 @@ export interface ReleaseNote { version: string; changes: string[] }
 
 // Public release metadata only; never include host paths or conversation data.
 export const releaseNotes: ReleaseNote[] = [
-  { version: '0.3.3', changes: [
-    '长对话的回合目录按变化更新；在旧回合阅读时，仍保留最近一次确认的最新记录用于断线恢复。',
-    '新会话、计划和目标使用同一次确认的项目设置。普通断线保留草稿；退出或认证失效清理私有草稿。',
-    '引导排队消息后若原生回执不明确，保留待核对状态。Desktop 短暂重连后，Remote 只读核对当前会话。',
-    '管理器 0.3.3 和网页主机更新先确认本平台发布附件齐全，复用已验证清单，在停服前备好运行依赖，启动时核对目标构建。'
-  ] },
   { version: '0.3.2', changes: [
     '新会话默认跟随 Codex Desktop 当前项目生效的模型和思考强度，并按工作目录显示实际模型与档位；未手动选择时不再提交模型或推理覆盖值，避免反复选中模型目录中的 Codex Auto Review。',
     '新会话可明确选择“跟随桌面”；临时出现在一条新会话中的选择不会写入下一条会话。重新打开已有聊天时继续使用该聊天自己的模型和思考强度。',

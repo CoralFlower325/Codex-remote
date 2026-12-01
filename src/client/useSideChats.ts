@@ -135,7 +135,6 @@ export function useSideChats(transport: ChatTransport, connected: boolean): Side
   const sequenceRef = useRef(0);
   const adoptionSequenceRef = useRef(0);
   const eventsRef = useRef<Array<[string, Record<string, unknown>]>>([]);
-  const [sourceGap, setSourceGap] = useState(0);
   const timerRef = useRef<number | null>(null);
   const creatingRef = useRef(new Map<string, Promise<string>>());
   const closedDesktopRef = useRef(new Set<string>());
@@ -214,7 +213,6 @@ export function useSideChats(transport: ChatTransport, connected: boolean): Side
     }).catch(() => undefined);
     watch();
     const unsubscribe = transport.subscribe((method, params) => {
-      if (method === 'remote/sourceGap') { setSourceGap(n => n + 1); return; }
       if (method === 'thread/started') {
         const thread = params.thread as Thread | undefined;
         if (!thread || closedDesktopRef.current.has(thread.id)) return;
@@ -287,12 +285,8 @@ export function useSideChats(transport: ChatTransport, connected: boolean): Side
       }
       const baseline = chat.items;
       const timingBaseline = chat.timings;
-      // Reading the living native ephemeral thread updates the host snapshot.
-      // Some Desktop versions can only supply the retained projection.
-      const threadId = chat.threadId;
-      const refresh = sourceGap ? readSnapshot(threadId).catch(() => undefined) : Promise.resolve();
-      void refresh.then(() => api<{ items: ThreadItem[]; turns: TurnTiming[]; activeTurnId: string | null }>(
-        `/api/side-chat?${new URLSearchParams({ threadId })}`, { cache: 'no-store' })).then(snapshot => {
+      void api<{ items: ThreadItem[]; turns: TurnTiming[]; activeTurnId: string | null }>(
+        `/api/side-chat?${new URLSearchParams({ threadId: chat.threadId })}`, { cache: 'no-store' }).then(snapshot => {
           if (disposed) return;
           update(current => current.map(entry => entry.id !== chat.id ? entry : {
             ...entry,
@@ -304,7 +298,7 @@ export function useSideChats(transport: ChatTransport, connected: boolean): Side
           error: `无法恢复临时聊天：${error instanceof Error ? error.message : String(error)}` }); });
     }
     return () => { disposed = true; };
-  }, [adoptThread, connected, readSnapshot, transport, patch, update, watch, sourceGap]);
+  }, [adoptThread, connected, readSnapshot, transport, patch, update, watch]);
 
   function add(options: Pick<SideChat, 'model' | 'effort' | 'permissions'> &
     Partial<Pick<SideChat, 'modelProvider' | 'cwd' | 'projectId' | 'sourceThreadId' | 'initialInput'>>) {

@@ -19,8 +19,6 @@ recover a recorded interrupted install first. Host updates cannot patch the old
 manager's bundled updater; checking for a Remote release does not upgrade the app.
 Manager self-update remains paused on the separate 0.2.0AU development line.
 
-When using the 0.3.3 updater, an offer requires both release assets for your platform. On a standard install, it verifies the signed manifest once and prepares dependencies before stopping Remote. A running installation is checked against the staged build after restart. Locally modified source inputs still take the isolated source-build route.
-
 Source development:
 
 ```bash

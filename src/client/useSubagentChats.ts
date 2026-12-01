@@ -197,28 +197,7 @@ export function useSubagentChats(transport: ChatTransport, connected: boolean, p
       thread.id === params.threadId ? { ...thread, status: params.status as Thread['status'] } : thread));
   }), [transport, parentId]);
   useEffect(() => {
-    let gapRead: AbortController | undefined;
     const unsubscribe = transport.subscribe((method, params) => {
-      if (method === 'remote/sourceGap') {
-        gapRead?.abort();
-        gapRead = new AbortController();
-        const signal = gapRead.signal;
-        for (const chat of ref.current) {
-          const query = new URLSearchParams({ threadId: chat.id, mode: 'read', fresh: '1' });
-          void Promise.all([
-            api<OpenThreadPage>(`/api/thread/open?${query}`, { signal, cache: 'no-store', timeoutMs: 15000 }),
-            api<Pick<ThreadHistoryPage, 'turns' | 'activeTurnId'>>(`/api/thread/timings?${query}`, { signal, cache: 'no-store', timeoutMs: 15000 })
-          ]).then(([page, timing]) => {
-            if (signal.aborted) return;
-            update(current => current.map(entry => entry.id !== chat.id ? entry : {
-              ...entry, items: mergeLatestHistoryItems(entry.items, historyItems(page), chat.items),
-              timings: mergeTurnTimings(entry.timings, timing.turns, chat.timings),
-              ...(entry.activeTurnId === chat.activeTurnId && entry.timings === chat.timings ? { activeTurnId: timing.activeTurnId } : {})
-            }));
-          }).catch(() => undefined);
-        }
-        return;
-      }
       if (!ref.current.some(chat => chat.id === params.threadId)) return;
       events.current.push([method, params]);
       if (timer.current !== null) return;
@@ -246,7 +225,7 @@ export function useSubagentChats(transport: ChatTransport, connected: boolean, p
       }, 60);
     });
     return () => {
-      gapRead?.abort(); unsubscribe(); transport.watch([], 'subagents');
+      unsubscribe(); transport.watch([], 'subagents');
       requests.current.forEach(controller => controller.abort());
       earlierPages.current.forEach(buffer => buffer.clear());
       earlierPages.current.clear();

@@ -8,8 +8,6 @@ import { SessionConnections } from './session-connections.js';
 import type { ClientMessage, ServerMessage } from '../shared/protocol.js';
 import type { RemotePeer } from './http-connections.js';
 import { ActionLedger } from './action-ledger.js';
-import { QueueDispatcher } from './queue-dispatcher.js';
-import { QueueStore } from './queue-coordination.js';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,7 +19,7 @@ afterEach(async () => {
   sessions.splice(0).forEach(session => session.dispose());
   for (const directory of directories.splice(0)) await fs.rm(directory, { recursive: true, force: true });
 });
-function fixture(actionLedger?: ActionLedger, queue?: QueueDispatcher) {
+function fixture(actionLedger?: ActionLedger) {
   const native = vi.fn(async (_method: string, _params: unknown): Promise<unknown> => ({}));
   const sessionConnections = new SessionConnections();
   sessions.push(sessionConnections);
@@ -32,7 +30,7 @@ function fixture(actionLedger?: ActionLedger, queue?: QueueDispatcher) {
       getPendingServerRequests: () => [], respondToServerRequest: vi.fn() },
     eventJournal, questionTracker: new QuestionTracker(), metadataReader: new MetadataReader(native),
     workspaceSnapshots: { action: vi.fn() }, ephemeralChats,
-    pushNotifications: { watch: vi.fn() }, queueDispatcher: queue ?? { track: vi.fn() }, sessionConnections,
+    pushNotifications: { watch: vi.fn() }, queueDispatcher: { track: vi.fn() }, sessionConnections,
     ...(actionLedger ? { actionLedger } : {})
   });
   const peer = () => {
@@ -45,23 +43,6 @@ function fixture(actionLedger?: ActionLedger, queue?: QueueDispatcher) {
   return { ...hub, native, peer, send, eventJournal, ephemeralChats };
 }
 describe('shared realtime peer policy', () => {
-  it('accepts a v0.3.2 steer then delete pair without a second native cleanup or dispatch', async () => {
-    const dir=await fs.mkdtemp(path.join(os.tmpdir(),'remote-old-client-')); directories.push(dir);
-    const input=[{type:'text',text:'synthetic'}];
-    const rpc=vi.fn(async(method:string) => method==='thread/queue/list' ? {data:[{id:'q',clientUserMessageId:'u',input}]} :
-      method==='thread/queue/delete' ? {deleted:true} : {});
-    const queue=new QueueDispatcher(rpc as never,vi.fn(),new QueueStore(dir));
-    queue.rememberInput('thread','u');
-    const hub=fixture(new ActionLedger(path.join(dir,'actions')),queue), peer=hub.peer();
-    hub.connectClient(peer.socket);
-    for (const [method,params] of [
-      ['turn/steer',{threadId:'thread',expectedTurnId:'turn',clientUserMessageId:'u',input}],
-      ['thread/queue/delete',{threadId:'thread',queuedSubmissionId:'q'}]
-    ] as const) await hub.send(peer.socket,{type:'rpc',id:method,method,params,actionId:crypto.randomUUID()});
-    expect(rpc.mock.calls.map(([method])=>method)).toEqual(['thread/queue/list','turn/steer','thread/queue/delete']);
-    expect(peer.received.at(-1)).toMatchObject({type:'rpc.result',result:{deleted:true}});
-    expect(hub.native).not.toHaveBeenCalled();
-  });
   it('closes a targeted peer before a result can exceed the bounded buffer', async () => {
     const hub = fixture(), peer = hub.peer();
     hub.connectClient(peer.socket);

@@ -30,7 +30,7 @@ export function outlineMessages(items: OutlineItem[]): OutlineMessage[] {
       messages.push({ itemId: item.id, prompt: excerpt(heartbeat ? heartbeat.instructions : prompt) || '\u56fe\u7247', reply: '' });
     } else if (item.type === 'agentMessage' && item.phase !== 'commentary' && item.phase !== 'partial_answer') {
       const message = messages.at(-1);
-      if (message) message.reply = outlineReply(item.text ?? '');
+      if (message) message.reply = excerpt(heartbeatResponseText(item.text ?? ''));
     }
   }
   return messages;
@@ -38,8 +38,4 @@ export function outlineMessages(items: OutlineItem[]): OutlineMessage[] {
 
 function excerpt(text: string): string {
   return text.replace(/\s+/g, ' ').trim().slice(0, 360);
-}
-
-export function outlineReply(text: string): string {
-  return excerpt(heartbeatResponseText(text));
 }

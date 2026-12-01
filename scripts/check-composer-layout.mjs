@@ -3,8 +3,6 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { WebSocketServer } from 'ws';
-import { checkEditorContinuity } from './fixtures/composer-editor-continuity.mjs';
-import { checkHomeContinuity } from './fixtures/home-continuity.mjs';
 const { chromium } = await import(process.env.REMOTE_PLAYWRIGHT_MODULE ??
   '../desktop/node_modules/playwright/index.mjs');
 
@@ -12,10 +10,6 @@ const { chromium } = await import(process.env.REMOTE_PLAYWRIGHT_MODULE ??
 const app = express(), server = http.createServer(app), sockets = new WebSocketServer({ server });
 const model = { id: 'demo', model: 'demo', displayName: 'Codex Demo', isDefault: true,
   defaultReasoningEffort: 'high', supportedReasoningEfforts: [{ reasoningEffort: 'high' }] };
-let homeFixture = false;
-const models = () => homeFixture ? [model, { ...model, id: 'alternate', model: 'alternate', displayName: 'Alternate model',
-  supportedReasoningEfforts: [{ reasoningEffort: 'high' }, { reasoningEffort: 'low' }] }] : [model];
-const projects = () => homeFixture ? [{ id: 'fixture-project', name: 'Fixture project', roots: [{ path: '/first' }, { path: '/second' }] }] : [];
 const skill = { name: 'synthetic-stop', path: '/skills/synthetic-stop/SKILL.md',
   description: 'Synthetic stop acceptance', enabled: true, interface: { displayName: 'Synthetic Stop' } };
 const pluginSkills = [
@@ -60,9 +54,9 @@ const event = (method, params) => {
 };
 app.get('/api/auth/status', (_q, r) => r.json({ configured: true, authenticated: true, setupAllowed: false }));
 app.get('/api/bootstrap', (_q, r) => r.json({ configured: true, authenticated: true, workspace: {
-  threads: { data: threads, nextCursor: null }, models: { data: models() }, projects: { data: projects() } } }));
+  threads: { data: threads, nextCursor: null }, models: { data: [model] }, projects: { data: [] } } }));
 app.get('/api/threads', (_q, r) => r.json({ data: threads, nextCursor: null }));
-app.get('/api/permissions', (_q, r) => r.json({ data: [{ id: ':workspace', allowed: true }, ...(homeFixture ? [{ id: ':read-only', allowed: true }] : [])],
+app.get('/api/permissions', (_q, r) => r.json({ data: [{ id: ':workspace', allowed: true }],
   defaultProfile: ':workspace', defaults: { model: 'demo', reasoningEffort: 'high' } }));
 app.get('/api/connections', (_q, r) => r.json({ publicOrigin: null, lanOrigins: [] }));
 app.get('/api/thread/open', (q, r) => r.json({ result: { thread: threads.find(t => t.id === q.query.threadId) ?? threads[0] },
@@ -95,8 +89,7 @@ function receive(socket, raw) {
     if (m.type !== 'rpc') return;
     let result = { data: [], nextCursor: null };
     if (m.method === 'thread/list') result.data = p.parentThreadId ? [] : threads;
-    if (m.method === 'model/list') result.data = models();
-    if (m.method === 'project/list') result.data = projects();
+    if (m.method === 'model/list') result.data = [model];
     if (['thread/read', 'thread/resume'].includes(m.method)) result = { thread: threads.find(t => t.id === p.threadId) ?? threads[0] };
     if (m.method === 'thread/turns/list') result.data = [...turns].reverse();
     if (m.method === 'skills/list') result = { data: [{ skills: [skill, ...pluginSkills], errors: [] }] };
@@ -107,8 +100,7 @@ function receive(socket, raw) {
       result = { goal: { threadId: p.threadId, objective: p.objective, status: p.status ?? 'active',
         tokenBudget: null, tokensUsed: 0, timeUsedSeconds: 0, createdAt: now, updatedAt: now } };
     }
-    if ((homeFixture && m.method === 'thread/settings/update') ||
-        ['thread/start', 'turn/start', 'turn/steer', 'turn/interrupt'].includes(m.method)) {
+    if (['thread/start', 'turn/start', 'turn/steer', 'turn/interrupt'].includes(m.method)) {
       actions.push({ method: m.method, params: p });
     }
     if (['thread/start', 'thread/fork'].includes(m.method) && p.ephemeral) {
@@ -169,8 +161,6 @@ const browser = await chromium.launch({ channel: process.env.REMOTE_BROWSER_CHAN
 const results = [];
 try {
   for (const size of JSON.parse(await fs.readFile('scripts/acceptance-viewports.json', 'utf8'))) {
-    if (process.env.REMOTE_COMPOSER_VIEWPORT && size.name !== process.env.REMOTE_COMPOSER_VIEWPORT) continue;
-    homeFixture = size.name === 'small-phone';
     submissions = []; pendingSend = null; historyReads = 0; syncEnabled = true; actions = [];
     documentUploads = 0;
     const context = await browser.newContext({ viewport: { width: size.width, height: size.height },
@@ -183,29 +173,39 @@ try {
     await page.locator('.message-stream').getByText('A short final reply.', { exact: true }).waitFor();
     await page.waitForFunction(() => !document.querySelector('.composer textarea')?.disabled);
     await page.evaluate(() => document.fonts.ready);
-    let editor = {};
-    if (size.name === 'desktop-full-hd' || size.name === 'small-phone') {
-      editor = await checkEditorContinuity({ page, input, actions, refresh: () => event('remote/connected', {}) });
-      if (process.env.REMOTE_COMPOSER_EDITOR_ONLY === '1') {
-        assert.deepEqual(errors, []);
-        results.push({ viewport: size.name, ...editor, errors });
-        await context.close();
-        continue;
-      }
-      await page.reload();
-      await page.locator('.message-stream').getByText('A short final reply.', { exact: true }).waitFor();
-      await page.waitForFunction(() => !document.querySelector('.composer textarea')?.disabled);
-      await page.evaluate(() => document.fonts.ready);
-    }
     const readingBeforeMenu = await page.evaluate(() => ({
       window: scrollY,
       stream: document.querySelector('.message-stream')?.scrollTop ?? null
     }));
-    if (homeFixture) {
-      const home = await checkHomeContinuity({ page, origin, actions, settleSend: () => pendingSend(),
-        screenshot: `${directory}/${size.name}-home-follow-desktop.png` });
-      assert.deepEqual(errors, []);
-      results.push({ viewport: size.name, ...home, ...editor, errors });
+    if (size.name === 'small-phone') {
+      await page.getByRole('button', { name: '\u6253\u5f00\u4efb\u52a1\u5217\u8868', exact: true }).click();
+      await page.getByRole('button', { name: '\u65b0\u804a\u5929', exact: true }).click();
+      await page.locator('.home-view').waitFor();
+      const homeComposer = page.locator('.home-view .composer');
+      await page.waitForFunction(() => !document.querySelector('.home-view .composer textarea')?.disabled);
+      const homeModel = homeComposer.locator('.composer-setting');
+      await homeComposer.locator('textarea').fill('Follow the Desktop defaults');
+      const homeModelValue = await homeModel.getAttribute('aria-label');
+      await page.screenshot({ path: `${directory}/${size.name}-home-follow-desktop.png` });
+      const homeBefore = actions.length;
+      await homeModel.click();
+      const modelMenu = page.locator('.composer-popover');
+      await modelMenu.waitFor();
+      await modelMenu.getByRole('menuitemradio', { name: /跟随桌面/ }).click();
+      await modelMenu.waitFor({ state: 'detached' });
+      await homeComposer.locator('.composer-send').click();
+      await page.waitForFunction(() => document.querySelector('.thread-screen .composer'));
+      const createAction = actions.slice(homeBefore).find(action => action.method === 'thread/start');
+      const turnAction = actions.slice(homeBefore).find(action => action.method === 'turn/start');
+      assert(createAction && turnAction);
+      for (const action of [createAction, turnAction]) {
+        for (const field of ['model', 'effort', 'config']) {
+          assert.equal(Object.hasOwn(action.params, field), false,
+            `${action.method} unexpectedly sent ${field}: ${JSON.stringify(action.params)}`);
+        }
+      }
+      results.push({ viewport: size.name, homeInherit: true, homeModelValue,
+        inheritedRequestFieldsOmitted: true, errors });
       await context.close();
       continue;
     }
@@ -247,6 +247,38 @@ try {
     assert(addMenuGeometry.scrollOwners.length <= 1,
       `Add menu has nested scroll owners: ${JSON.stringify(addMenuGeometry)}`);
     await page.screenshot({ path: `${directory}/${size.name}-add-menu.png` });
+    if (size.name === 'small-phone') {
+      await page.getByRole('button', { name: '\u6253\u5f00\u4efb\u52a1\u5217\u8868', exact: true }).click();
+      await page.getByRole('button', { name: '\u65b0\u804a\u5929', exact: true }).click();
+      await page.locator('.home-view').waitFor();
+      const homeComposer = page.locator('.home-view .composer');
+      await page.waitForFunction(() => !document.querySelector('.home-view .composer textarea')?.disabled);
+      const homeModel = homeComposer.locator('.composer-setting');
+      await homeComposer.locator('textarea').fill('Follow the Desktop defaults');
+      const homeModelValue = await homeModel.getAttribute('aria-label');
+      await homeModel.click();
+      const modelMenu = page.locator('.composer-popover');
+      await modelMenu.waitFor();
+      await modelMenu.getByRole('menuitemradio', { name: /跟随桌面/ }).click();
+      await modelMenu.waitFor({ state: 'detached' });
+      await page.screenshot({ path: `${directory}/${size.name}-home-follow-desktop.png` });
+      const homeBefore = actions.length;
+      await homeComposer.locator('.composer-send').click();
+      await page.waitForFunction(() => document.querySelector('.thread-screen .composer'));
+      const createAction = actions.slice(homeBefore).find(action => action.method === 'thread/start');
+      const turnAction = actions.slice(homeBefore).find(action => action.method === 'turn/start');
+      assert(createAction && turnAction);
+      for (const action of [createAction, turnAction]) {
+        for (const field of ['model', 'effort', 'config', 'permissions']) {
+          assert.equal(Object.hasOwn(action.params, field), false,
+            `${action.method} unexpectedly sent ${field}: ${JSON.stringify(action.params)}`);
+        }
+      }
+      results.push({ viewport: size.name, homeInherit: true, homeModelValue,
+        inheritedRequestFieldsOmitted: true, errors });
+      await context.close();
+      continue;
+    }
     const filesMenu = addMenu.getByRole('menuitem', { name: /文件和文件夹/ });
     await filesMenu.click();
     await addMenu.getByRole('menuitem', { name: '选择文件', exact: true }).waitFor();
@@ -357,7 +389,7 @@ try {
       assert.equal(contentLayout.controls.filter(control =>
         ['发送任务', '发送补充要求', '引导当前任务', '加入队列'].includes(control.name)).length, 1);
       await page.screenshot({ path: `${directory}/${size.name}-mobile-composer.png` });
-      results.push({ viewport: size.name, composerOnly: true, ...editor, emptyLayout, contentLayout,
+      results.push({ viewport: size.name, composerOnly: true, emptyLayout, contentLayout,
         singleRow: true, singlePrimaryAction: true, nativeQueuedComposer: true,
         nativeAddMenu: true, planGoalCommands: true, goalMutation: true, noDictation: true, errors });
       await context.close();
@@ -653,7 +685,7 @@ try {
     assert.equal(await sideComposer.locator('.composer-image').count(), 1);
     assert.equal(await sideComposer.locator('.composer-context-chip').count(), 1);
     assert.deepEqual(errors, []);
-    results.push({ viewport: size.name, ...editor, tailBefore, anchorDrift: anchorAfter.top - anchorNode.top, ...layout, pasteSwitch: true, imagePreview: true,
+    results.push({ viewport: size.name, tailBefore, anchorDrift: anchorAfter.top - anchorNode.top, ...layout, pasteSwitch: true, imagePreview: true,
       fileSelection: true, sendWhileSwitching: true, failedSendRetained: true, removalRetained: true,
       nativeRetry: true, nativeFailure: true, errorStyle, bannerStyle, manualReconnect: true, noActionReplay: true,
       nativeAddMenu: true, planGoalCommands: true, goalMutation: true,
@@ -661,8 +693,7 @@ try {
       noDictation: true, errors });
     await context.close();
   }
-  assert(results.length > 0, 'No requested composer viewport ran.');
-  await fs.writeFile(`${directory}/${process.env.REMOTE_COMPOSER_VIEWPORT ? 'results-' + process.env.REMOTE_COMPOSER_VIEWPORT : 'results'}.json`, JSON.stringify(results, null, 2), 'utf8');
+  await fs.writeFile(`${directory}/results.json`, JSON.stringify(results, null, 2), 'utf8');
   console.log(JSON.stringify(results));
 } finally {
   await browser.close();

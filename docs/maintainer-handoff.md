@@ -1,6 +1,8 @@
 # Maintainer Handoff
 
-Last reconciled: 2026-12-01.
+Last reconciled: 2026-11-30.
+
+The stable runtime and desktop manager were restored to 0.3.2 on 2026-12-01. Both 0.3.3 release pages are withdrawn; keep the tags, attachments and recovery evidence. The old browser uses its existing **Update to 0.3.2** confirmation. A deployment can announce the rollback in the version response without changing the signed runtime or manager.
 
 ## Authority
 
@@ -14,12 +16,6 @@ The [README overviews](../README.md) introduce the product; the
 and operating limits. The [documentation index](README.md) separates these from
 historical evidence. Dated acceptance records retain
 their original scope and do not establish current physical-device performance.
-
-The 0.3.3 source batch changes project settings, queue steering, history navigation,
-draft privacy and host updates. See the [continuity checks](continuity-acceptance.md)
-for the baseline, reproduction steps and device coverage. Before rolling back to
-0.3.2, reconcile any held queue item in Desktop: the older dispatcher does not
-understand the new hold marker.
 
 The current published release is Remote **0.3.2** / manager **0.3.2**.
 See the [Remote release](https://github.com/CoralFlower325/Codex-remote/releases/tag/v0.3.2)
