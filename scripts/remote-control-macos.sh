@@ -36,7 +36,7 @@ case "$ACTION" in
     if [[ "${2:-}" == "--json" ]]; then
       INSTALLED=false; RUNNING=false; ENABLED=false
       [[ -f "$PLIST" ]] && INSTALLED=true
-      if launchctl print "$SERVICE" 2>/dev/null | grep -q 'state = running'; then RUNNING=true; fi
+      if launchctl print "$SERVICE" 2>/dev/null | grep 'state = running' >/dev/null; then RUNNING=true; fi
       if [[ "$INSTALLED" == "true" ]] &&
         ! launchctl print-disabled "$DOMAIN" | grep -q "\"$LABEL\" => true"; then ENABLED=true; fi
       printf '{"installed":%s,"running":%s,"enabled":%s,"conflict":false,"tunnelManaged":false}\n' "$INSTALLED" "$RUNNING" "$ENABLED"
@@ -95,17 +95,19 @@ fi
 launchctl enable "$SERVICE"
 if ! launchctl print "$SERVICE" >/dev/null 2>&1; then
   launchctl bootstrap "$DOMAIN" "$PLIST"
+elif ! launchctl print "$SERVICE" 2>/dev/null | grep 'state = running' >/dev/null; then
+  launchctl kickstart "$SERVICE"
 fi
 
 LOCAL_URL="$(DOTENV_CONFIG_QUIET=true "$NODE_BIN" --input-type=module -e 'import "dotenv/config"; process.stdout.write(`http://127.0.0.1:${process.env.PORT?.trim() || "4545"}`)')"
 PUBLIC_URL="$(DOTENV_CONFIG_QUIET=true "$NODE_BIN" --input-type=module -e 'import "dotenv/config"; process.stdout.write(process.env.PUBLIC_ORIGIN?.trim() || "")')"
 READY=0
-for (( attempt = 0; attempt < 30; attempt++ )); do
+for (( attempt = 0; attempt < 40; attempt++ )); do
   if curl --silent --fail --max-time 1 "$LOCAL_URL/health" > /dev/null; then
     READY=1
     break
   fi
-  sleep 1
+  sleep 0.25
 done
 if [[ "$READY" != "1" ]]; then
   echo "Codex Remote did not become ready at $LOCAL_URL. Check its data directory logs." >&2

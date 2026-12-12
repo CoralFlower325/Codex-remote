@@ -17,6 +17,7 @@ await fs.access('scripts/terminal-job-windows.ps1');
 await fs.access('desktop/release-signature.mjs');
 await fs.access('desktop/release-keys.mjs');
 await fs.access('dist/desktop-relay/automations.js');
+await fs.access('dist/desktop-relay/app-server.js');
 const { validAutomationRule } = await import('../dist-server/shared/automation-schedule.js');
 if (!validAutomationRule('RRULE:FREQ=DAILY')) throw new Error('Runtime RRULE parser unavailable.');
 require.resolve('node-pty');

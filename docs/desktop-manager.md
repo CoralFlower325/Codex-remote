@@ -4,16 +4,20 @@ The optional local manager controls an existing, built Codex Remote installation
 independently of the web server. It leaves Codex Desktop running, creates no model
 turns and exposes no network control API.
 
+The manager checks each public origin separately. Enable automatic repair for the selected installation to recheck repeated failures and recover managed services while the manager is running. A single timeout does not trigger a restart. An explicit stop is respected.
+
+Remote 0.3.4 verifies the connection by reading a page of chats and rechecks it while idle. Upgrade the backend separately; older hosts report transport only. Open Remote prefers a verified alternate if the primary fails. Probes originate from this host, not your phone. Confirmed repair targets failed managed components and can launch a missing Desktop. It never automatically closes a running Desktop. On macOS external Cloudflare services still require separate selection and confirmation and are excluded from ordinary start and stop.
+
 ## Install And Open
 
-Remote 0.3.2 pairs with manager 0.3.2. Download the Windows installer or macOS
+Remote 0.3.4 pairs with manager 0.3.4. Download the Windows installer or macOS
 DMG/ZIP from the independent official [manager release](update-downloads.md).
 Windows packages target x64; macOS packages target Apple Silicon (arm64).
 Initial packages are unsigned; normal Windows reputation/Gatekeeper approval may
 be required. Signing, notarization and live macOS GUI acceptance remain pending.
 
 To replace an older manager, quit the manager from its tray/menu-bar menu, install
-0.3.2 over the existing app, reopen it and select the same Remote installation
+0.3.4 over the existing app, reopen it and select the same Remote installation
 directory. Quitting the manager preserves the service. Retry the host update, or
 recover a recorded interrupted install first. Host updates cannot patch the old
 manager's bundled updater; checking for a Remote release does not upgrade the app.
@@ -235,7 +239,7 @@ clean HEAD. Backups and older frontend chunks for open tabs remain available.
 This updates **the selected host installation**, not the manager executable.
 The manager and Remote display their own versions and may differ. Update checks
 compare the selected Remote installation with the release. Install a newer manager
-separately when its controls or updater need a fix. Stable manager 0.3.2 does not
+separately when its controls or updater need a fix. Stable manager 0.3.4 does not
 include manager self-update. Its paused 0.2.0AU development line and signing
 prerequisites are preserved in [the resume checkpoint](manager-self-update-checkpoints.md).
 The manager uses an independent version starting at 0.2.0. Remote-only updates

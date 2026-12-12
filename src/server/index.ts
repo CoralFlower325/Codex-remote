@@ -169,7 +169,9 @@ const loginBudget = new LoginBudget();
 let settingUp = false;
 
 app.get('/health', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   res.json({
+    sessionReady: desktopBridge.sessionReady(),
     ok: true,
     codex: codexBridge.getStatus(),
     transport: codexBridge.getTransport(),

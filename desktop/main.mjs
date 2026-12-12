@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Tray, Menu, nativeImage, nativeTheme, ipcMain, dialog, shell, net } from 'electron';
+import { app, BrowserWindow, Tray, Menu, nativeImage, nativeTheme, ipcMain, dialog, shell, net, powerMonitor } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -91,6 +91,10 @@ function updateTray() {
       click: () => void action('Start').catch(showError) },
     { label: '关闭 Remote', enabled: ready && Boolean(state.status?.service.running),
       click: () => void action('Stop').catch(showError) },
+    { label: '一键修复', enabled: ready && Boolean(state.status?.service.enabled),
+      click: () => { showWindow(); void repair('All').catch(showError); } },
+    { label: '重启 Remote', enabled: ready && Boolean(state.status?.service.enabled),
+      click: () => void action('Restart').catch(showError) },
     { label: '检查更新', enabled: ready, click: () => { showWindow(); void checkUpdate().catch(showError); } },
     { type: 'separator' },
     { label: '退出管理器', enabled: !state.busy, click: () => app.quit() }
@@ -169,6 +173,7 @@ else {
   handle('recover', recoverInstallation);
   handle('diagnose', diagnose);
   handle('repair', repair);
+  handle('automatic', session.setAutomatic);
   handle('security', security);
   handle('logs', (kind) => exclusive('正在读取日志', async () => {
     const info = await installation(settings.root);
@@ -206,6 +211,7 @@ else {
     (process.platform === 'darwin' && app.getLoginItemSettings().wasOpenedAsHidden))) {
     hideWindow(); void refresh();
   } else showWindow();
+  powerMonitor.on('resume', () => void refresh());
   timer = setInterval(() => void refresh({ fresh: false }), 5000);
   }).catch((error) => { console.error(error); app.exit(1); });
 }

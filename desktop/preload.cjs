@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('manager', {
   update: () => invoke('update'),
   recover: () => invoke('recover'),
   diagnose: () => invoke('diagnose'),
+  automatic: (value) => invoke('automatic', value),
   repair: (target) => invoke('repair', target),
   logs: (kind) => invoke('logs', kind),
   security: (request) => invoke('security', request),

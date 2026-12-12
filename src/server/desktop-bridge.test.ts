@@ -14,7 +14,7 @@ afterEach(async () => { for (const close of cleanup.splice(0)) await close(); })
 async function desktop(pendingRequests: unknown[] = [],
   automationReply?: (socket: WebSocket, command: any) => void,
   options: { commandTimeoutMs?: number; responseTimeoutMs?: number; hangRequests?: number;
-    ignoreNativeResponses?: boolean; additionalPorts?: number[]; debugPorts?: number[];
+    modern?: boolean; invalidPage?: boolean; ignoreNativeResponses?: boolean; additionalPorts?: number[]; debugPorts?: number[];
     discoveredPorts?: number[] } = {}) {
   const commands: any[] = [];
   const server = http.createServer((req, res) => {
@@ -40,7 +40,8 @@ async function desktop(pendingRequests: unknown[] = [],
       const command = JSON.parse(String(raw));
       commands.push(command);
       const expression = command.params?.expression ?? '';
-      if (connected && remainingHangs > 0 && expression.startsWith('window.electronBridge.sendMessageFromView(')) {
+      const readiness = expression.includes('"method":"thread/list"') && expression.includes('"limit":1');
+      if (!readiness && connected && remainingHangs > 0 && expression.startsWith('window.electronBridge.sendMessageFromView(')) {
         remainingHangs--;
         return;
       }
@@ -48,18 +49,20 @@ async function desktop(pendingRequests: unknown[] = [],
         automationReply(socket, command); return;
       }
       socket.send(JSON.stringify({ id: command.id, result: { result: {
-        value: expression.includes('window.__codexRemotePendingRequests ??=') ? pendingRequests : true
+        value: expression.includes('window.__codexRemotePendingRequests ??=') ? pendingRequests :
+          options.modern && expression.includes('window.__codexRemoteHost(null)') ? 'host' : true
       } } }));
       if (expression.includes('window.__codexRemotePendingRequests ??=')) connected = true;
-      if (expression.startsWith('window.electronBridge.sendMessageFromView(')) {
-        const message = JSON.parse(expression.slice('window.electronBridge.sendMessageFromView('.length, -1));
-        if (message.type === 'mcp-request' && !options.ignoreNativeResponses) {
+      const sender = options.modern ? 'window.__codexRemoteHost(' : 'window.electronBridge.sendMessageFromView(';
+      if (expression.startsWith(sender)) {
+        const message = JSON.parse(expression.slice(sender.length, -1));
+        if (message.type === 'mcp-request' && (readiness || !options.ignoreNativeResponses)) {
           relay({ type: 'mcp-response', message: {
             id: message.request.id,
             ...(message.request.method === 'bad'
               ? { error: { message: 'Native failure', code: -32000,
                 data: { codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 429 } } } } }
-              : { result: { threadId: message.request.params.threadId } })
+              : { result: readiness ? (options.invalidPage ? {} : { data: [] }) : { threadId: message.request.params.threadId } })
           } });
         }
       }
@@ -77,6 +80,26 @@ async function desktop(pendingRequests: unknown[] = [],
 }
 
 describe('desktop RPC transport', () => {
+  it('does not announce readiness for an open socket with an invalid session response', async () => {
+    const { bridge } = await desktop([], undefined, { invalidPage: true });
+    const ready = vi.fn(); bridge.on('connected', ready);
+    expect(await bridge.connect()).toBe(false);
+    expect(bridge.sessionReady()).toBe(false);
+    expect(ready).not.toHaveBeenCalled();
+  });
+
+  it('negotiates the Desktop host before sending and uses it for reads and approvals', async () => {
+    const { bridge, commands } = await desktop([{ id: 45, method: 'item/commandExecution/requestApproval',
+      params: { threadId: 'example' } }], undefined, { modern: true });
+    expect(await bridge.connect()).toBe(true);
+    expect(bridge.sessionReady()).toBe(true);
+    expect(await bridge.request('thread/read', { threadId: 'example' })).toEqual({ threadId: 'example' });
+    await bridge.respondToServerRequest('desktop:45', { decision: 'decline' });
+    const sends = commands.map(c => c.params?.expression || '').filter(s => s.startsWith('window.'));
+    expect(sends.filter(s => s.startsWith('window.__codexRemoteHost('))).toHaveLength(3);
+    expect(sends.some(s => s.startsWith('window.electronBridge.'))).toBe(false);
+  });
+
   it('falls back to the standard debug port when the configured port is stale', async () => {
     const { bridge } = await desktop([], undefined, { additionalPorts: [1] });
     expect(await bridge.connect()).toBe(true);
@@ -234,7 +257,7 @@ describe('desktop RPC transport', () => {
     await bridge.connect();
     await expect(bridge.requestAutomation('list')).rejects.toThrow('Native service unavailable');
     expect(commands.filter(c => c.params?.expression?.includes('window.__codexRemoteAutomationRequest('))).toHaveLength(1);
-    expect(commands.some(c => c.params?.expression?.startsWith('window.electronBridge.sendMessageFromView('))).toBe(false);
+    expect(commands.some(c => c.params?.expression?.startsWith('window.electronBridge.sendMessageFromView(') && !c.params.expression.includes('thread/list'))).toBe(false);
   });
 
   it('reports an uncertain write once when the Desktop connection closes', async () => {

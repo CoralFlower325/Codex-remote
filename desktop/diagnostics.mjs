@@ -11,6 +11,10 @@ import { controlSshTunnel } from './ssh-tunnel.mjs';
 export async function repairControl(info, target, execute = run, platform = process.platform, selectedTunnel) {
   if (!['Server', 'Tunnel', 'SshTunnel'].includes(target)) throw new Error('未知修复目标。');
   const status = await serviceStatus(info, execute, platform);
+  if (!status.conflict && status.enabled && !status.running && target === 'Server' && platform === 'darwin') {
+    await control(info.root, 'Start', execute, platform);
+    return;
+  }
   if (status.conflict || !status.running || !status.enabled) throw new Error('请先确认服务归属并开启 Remote。');
   if (target === 'SshTunnel') {
     await controlSshTunnel(info, 'Repair', execute, platform);

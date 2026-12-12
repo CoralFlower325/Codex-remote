@@ -22,7 +22,7 @@ const server = http.createServer((request, response) => {
     response.statusCode = 503;
     response.end('[]');
   } else response.end(JSON.stringify({ ok: true, codex: 'ready',
-    transport: desktopReady ? 'desktop' : 'standalone', passwordConfigured: true }));
+    sessionReady: desktopReady, transport: desktopReady ? 'desktop' : 'standalone', passwordConfigured: true }));
 });
 let application;
 async function until(read, expected, name) {
@@ -78,9 +78,13 @@ try {
       ? 'mac-arm64/Codex Remote Manager.app/Contents/MacOS/Codex Remote Manager'
       : 'win-unpacked/Codex Remote Manager.exe') : require('../desktop/node_modules/electron'),
     args: [...(packaged ? [] : [path.join(root, 'desktop'), `--installation=${fixture}${path.sep}.`]),
-      `--user-data-dir=${path.join(fixture, 'profile')}`], cwd: fixture, env, timeout: 60_000
+      ...(process.env.MANAGER_SMOKE_HIDDEN === '1' ? ['--hidden'] : []), `--user-data-dir=${path.join(fixture, 'profile')}`], cwd: fixture, env, timeout: 60_000
   });
   const page = await application.firstWindow();
+  page.setDefaultTimeout(20000);
+  if (process.env.MANAGER_SMOKE_HIDDEN === '1') {
+    await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setBackgroundThrottling(false));
+  }
   if (packaged) {
     await until(() => page.evaluate(async () => Boolean((await window.manager.get()).value.root)), true, 'automatic installation discovery');
     await until(() => page.evaluate(async () => (await window.manager.get()).value.busy), '', 'discovery finished');
@@ -167,6 +171,12 @@ try {
     await page.screenshot({ path: path.join(root, `output/manager-smoke/${process.platform}-${packaged ? 'packaged' : 'source'}-${width}.png`) });
   }
   results.viewports = [480, 400, 780];
+  // Keep the synthetic offline fixture independent from a live Desktop on this host.
+  await application.evaluate(({ net }) => {
+    const original = net.fetch.bind(net);
+    net.fetch = (url, options) => String(url) === 'http://127.0.0.1:9229/json/list'
+      ? Promise.resolve(new Response('[]', { status: 503 })) : original(url, options);
+  });
   desktopReady = false;
   await page.evaluate(() => window.manager.refresh());
   await until(() => page.evaluate(async () => (await window.manager.get()).value.status?.state), 'degraded', 'Desktop unavailable');
@@ -332,7 +342,7 @@ try {
     'unknown', 'background public diagnosis');
   await page.getByText('待确认', { exact: true }).waitFor();
   await page.getByRole('button', { name: '诊断公网连接' }).click();
-  await until(() => page.evaluate(async () => (await window.manager.get()).value.connectionReport?.state), 'unknown', 'uncertain public diagnosis');
+  await until(() => page.evaluate(async () => { const state = (await window.manager.get()).value; return state.busy ? null : state.connectionReport?.state; }), 'unknown', 'uncertain public diagnosis');
   await page.getByRole('region', { name: '连接诊断' }).getByText(/尚不能确认公网入口故障/).waitFor();
   if (process.platform === 'darwin') {
     // Actual launchd repair uses a separate, isolated synthetic job acceptance.
@@ -356,10 +366,18 @@ try {
   await page.evaluate(() => window.manager.dismiss());
   const actual = await page.evaluate(async () => (await window.manager.get()).value);
   await application.evaluate(({ BrowserWindow }, value) => {
-    BrowserWindow.getAllWindows()[0].webContents.send('manager:state', value);
+    const contents = BrowserWindow.getAllWindows()[0].webContents;
+    globalThis.__managerOriginalSend = contents.send.bind(contents);
+    contents.send = (channel, ...args) => globalThis.__managerOriginalSend(channel,
+      ...(channel === 'manager:state' ? [value] : args));
+    contents.send('manager:state', value);
   }, { ...actual, platform: 'darwin', status: { ...actual.status, checkedAt: Date.now(),
-    tunnel: { managed: false, ready: false },
-    publicEntry: { configured: true, reachable: false, state: 'http-error', detail: '公网入口返回 HTTP 530。' } } });
+    tunnel: { managed: false, ready: false }, state: 'degraded',
+    publicEntries: [{ configured: true, reachable: true, state: 'reachable', detail: '正常' },
+      { configured: true, reachable: false, state: 'http-error', httpStatus: 530, detail: '公网入口返回 HTTP 530。' }],
+    publicEntry: { configured: true, reachable: true, state: 'reachable', detail: '正常' } } });
+  await page.getByText('部分入口异常', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '修复备用入口 1 的隧道', exact: true }).waitFor();
   await page.getByRole('button', { name: '修复公网连接', exact: true }).waitFor();
   for (const [width, height] of [[400, 550], [480, 690]]) {
     await application.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(...size), [width, height]);
@@ -370,7 +388,6 @@ try {
   results.externalTunnelRepairLayout = true;
   await application.evaluate(({ BrowserWindow }, value) => {
     const contents = BrowserWindow.getAllWindows()[0].webContents;
-    globalThis.__managerOriginalSend = contents.send.bind(contents);
     // Keep the synthetic update stable across real health polling and resize.
     contents.send = (channel, ...args) => globalThis.__managerOriginalSend(channel,
       ...(channel === 'manager:state' ? [value] : args));
@@ -426,11 +443,17 @@ try {
   if (errors.length) throw new Error(errors.join('\n'));
   await fs.writeFile(path.join(root, `output/manager-smoke/${process.platform}-${packaged ? 'packaged' : 'source'}.json`), JSON.stringify(results, null, 2), 'utf8');
   console.log(JSON.stringify(results));
+} catch (error) {
+  console.error('Manager acceptance stopped:', error.message.slice(0, 350));
+  throw error;
 } finally {
   if (application && process.platform === 'darwin') {
     console.log('Dock events: ' + JSON.stringify(await application.evaluate(() => globalThis.__managerDockEvents)));
   }
-  await application?.close();
+  if (application) {
+    await application.evaluate(({ app }) => app.exit(0)).catch(() => {});
+    await application.close().catch(() => {});
+  }
   await new Promise((resolve) => server.close(resolve));
-  await fs.rm(fixture, { recursive: true, force: true });
+  await fs.rm(fixture, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
 }

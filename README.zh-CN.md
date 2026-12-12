@@ -51,10 +51,10 @@ Remote 连接 **Codex Desktop 自己的 App Server**，让浏览器与桌面共�
 
 | 组件 | 正式版本 | 用途 |
 | --- | --- | --- |
-| Remote | [Remote **0.3.2** 正式版](https://github.com/CoralFlower325/Codex-remote/releases/tag/v0.3.2) | Windows x64 和 macOS Apple Silicon 签名运行包，用于升级已安装的 Remote |
-| 本机管理器（可选） | [管理器 **0.3.2** 独立发布](https://github.com/CoralFlower325/Codex-remote/releases/tag/manager-v0.3.2) | Windows x64 安装程序、macOS Apple Silicon DMG 和 ZIP |
+| Remote | [Remote **0.3.4** 正式版](https://github.com/CoralFlower325/Codex-remote/releases/tag/v0.3.4) | Windows x64 和 macOS Apple Silicon 签名运行包，用于升级已安装的 Remote |
+| 本机管理器（可选） | [管理器 **0.3.4** 独立发布](https://github.com/CoralFlower325/Codex-remote/releases/tag/manager-v0.3.4) | Windows x64 安装程序、macOS Apple Silicon DMG 和 ZIP |
 
-Windows 主机和管理器的稳定版均已回退到 **0.3.2**，0.3.3 已撤回。仍开着 0.3.3 网页时，点 **设置 → 刷新版本**，看到回退说明后，点 **更新至 0.3.2** 确认。
+管理器会分别检查主入口和备用入口。启用“自动修复受管服务和隧道”后，管理器驻留时会在连续失败后复检并按需修复当前安装。单次超时不触发重启。关闭 Remote 后不会自动拉起。
 
 首次从源码安装见下方。已有安装请查阅[更新与下载指南](docs/update-downloads.md)。
 两者独立更新；更新 Remote 不会替换已安装的管理器。0.3.0 已因影响 Desktop 启动而撤回，请勿安装。
@@ -149,7 +149,7 @@ Codex 原生运行错误会保留在对应轮次，展示已有的 HTTP 状态�
 
 ## 支持范围与边界
 
-下表是平台支持情况；本版具体通过的检查见 [0.3.2 发布验收](docs/remote-0.3.2-release-acceptance.md)。
+平台支持范围如下。
 
 | 范围 | 验证状态 |
 | --- | --- |

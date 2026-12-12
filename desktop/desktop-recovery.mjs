@@ -1,3 +1,4 @@
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -128,4 +129,32 @@ export async function restartDesktopForRemote(candidate, { port, environment = p
   await launchDetached(candidate, candidate.executable,
     [`--remote-debugging-address=127.0.0.1`, `--remote-debugging-port=${port}`], platform, spawnProcess);
   return { pid: candidate.pid, executable: candidate.executable, port };
+}
+
+// Never replace a running Desktop or select an arbitrary executable from PATH.
+export async function launchMissingDesktop(port, { platform = process.platform, environment = process.env,
+  execute = run, spawnProcess = spawn, exists = file => fs.stat(file).then(s => s.isFile(), () => false) } = {}) {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('调试端口无效。');
+  if ((await listDesktopProcesses({ platform, environment, execute })).length) return false;
+  const paths = [];
+  if (platform === 'win32') {
+    const root = await execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      '(Get-AppxPackage -Name OpenAI.Codex | Select-Object -First 1).InstallLocation'], { timeout: 5000 });
+    if (root) for (const name of ['ChatGPT.exe', 'Codex.exe']) paths.push(path.win32.join(root, 'app', name));
+    if (environment.LOCALAPPDATA) paths.push(path.win32.join(environment.LOCALAPPDATA, 'Programs', 'Codex', 'Codex.exe'));
+    if (environment.ProgramFiles) paths.push(path.win32.join(environment.ProgramFiles, 'OpenAI', 'Codex', 'Codex.exe'));
+  } else if (platform === 'darwin') {
+    for (const root of ['/Applications', path.posix.join(environment.HOME || '', 'Applications')]) {
+      for (const name of ['Codex', 'ChatGPT']) paths.push(path.posix.join(root, `${name}.app/Contents/MacOS/${name}`));
+    }
+  }
+  for (const file of paths) {
+    if (platform === 'win32' && !trustedWindowsExecutable(file, environment)) continue;
+    if (!await exists(file)) continue;
+    if ((await listDesktopProcesses({ platform, environment, execute })).length) return false;
+    await launchDetached(null, file, ['--remote-debugging-address=127.0.0.1', `--remote-debugging-port=${port}`],
+      platform, spawnProcess);
+    return true;
+  }
+  throw new Error('未找到可信的 Codex Desktop 安装，请手动打开桌面端。');
 }

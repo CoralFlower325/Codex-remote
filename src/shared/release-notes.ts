@@ -2,6 +2,10 @@ export interface ReleaseNote { version: string; changes: string[] }
 
 // Public release metadata only; never include host paths or conversation data.
 export const releaseNotes: ReleaseNote[] = [
+  { version: '0.3.4', changes: [
+    'Remote 适配新版 Codex Desktop 的原生会话接口，连接时验证会话列表并在空闲时复检，修复显示已连接却无法加载会话的问题。',
+    '管理器 0.3.4 加快 Windows 受管服务启停，分别检查主备公网入口，增加一键修复、可选自动修复和备用入口切换。管理器需单独安装。'
+  ] },
   { version: '0.3.2', changes: [
     '新会话默认跟随 Codex Desktop 当前项目生效的模型和思考强度，并按工作目录显示实际模型与档位；未手动选择时不再提交模型或推理覆盖值，避免反复选中模型目录中的 Codex Auto Review。',
     '新会话可明确选择“跟随桌面”；临时出现在一条新会话中的选择不会写入下一条会话。重新打开已有聊天时继续使用该聊天自己的模型和思考强度。',

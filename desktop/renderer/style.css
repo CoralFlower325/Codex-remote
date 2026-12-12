@@ -128,3 +128,12 @@ h4 { font-size: 12px; line-height: 20px; font-weight: 500; overflow-wrap: anywhe
   .launch { margin-top: 17px; }
 }
 @media (prefers-reduced-motion: reduce) { *,*::before,*::after { animation: none !important; transition: none !important; } }
+
+.automatic { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; margin: -3px 0 14px; }
+.automatic input { margin: 0; accent-color: var(--green); }
+.connection-report .detail { overflow-wrap: anywhere; }
+@media (max-width: 425px) {
+  .launch { gap: 6px; }
+  .launch button:not(.icon) { padding-inline: 8px; font-size: 12px; }
+  .launch button:not(.icon) svg { display: none; }
+}

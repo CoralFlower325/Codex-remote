@@ -1,8 +1,9 @@
 import fs from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { health, installation, control, serviceStatus, portListening, startupReady, commandEnvironment,
-  probePublicEntries, mergePublicEntries } from './controller.mjs';
+  windowsServices, probePublicEntries, mergePublicEntries } from './controller.mjs';
 import { latestRelease, prepareUpdate, installUpdate } from './updater.mjs';
 import { discoverInstallations, preferredInstallation } from './discovery.mjs';
 import { updateError, createUpdateProgress } from './update-progress.mjs';
@@ -12,12 +13,15 @@ import { repairControl } from './diagnostics.mjs';
 import { discoverMacTunnels } from './macos-tunnel.mjs';
 import { controlSshTunnel } from './ssh-tunnel.mjs';
 import { run } from './process.mjs';
-import { listDesktopProcesses, restartDesktopForRemote } from './desktop-recovery.mjs';
+import { launchMissingDesktop, listDesktopProcesses, restartDesktopForRemote } from './desktop-recovery.mjs';
+import { createWatchdog, faults, recoverySummary, routeFor } from './recovery.mjs';
 // Installation state and serialized operations; the Electron shell owns windows.
 export function createManagerSession({ app, dialog, shell, fetchRelease, getWindow, publish, here }) {
   const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
   let polling = null;
-  let publicPolling = null;
+  let generation = 0;
+  const watchdog = createWatchdog();
+  const automatic = () => Boolean(settings.root && settings.autoRoot === settings.root);
   let healthError = '';
   const settings = { root: '', launchAtLogin: false };
   const state = { status: null, busy: '', error: '', release: null, result: '', events: [], installations: [],
@@ -26,45 +30,57 @@ export function createManagerSession({ app, dialog, shell, fetchRelease, getWind
     state.events = [{ time: Date.now(), message }, ...state.events].slice(0, 60);
   }
   function snapshot() {
-    return { ...state, root: settings.root, launchAtLogin: settings.launchAtLogin,
+    return { ...state, automatic: automatic(), root: settings.root, launchAtLogin: settings.launchAtLogin,
       packaged: app.isPackaged, version: app.getVersion(), platform: process.platform, healthError };
   }
   async function saveSettings() {
     await fs.mkdir(path.dirname(settingsFile()), { recursive: true });
     await fs.writeFile(settingsFile(), JSON.stringify(settings), 'utf8');
   }
-  function refreshPublic(status = state.status) {
-    if (!status || state.busy) return null;
-    if (publicPolling) return publicPolling;
-    const selectedRoot = settings.root;
-    publicPolling = (async () => {
-      const info = await installation(selectedRoot);
-      const publicEntries = await probePublicEntries(info, fetchRelease, 2500);
-      if (settings.root !== selectedRoot || !state.status) return;
-      state.status = mergePublicEntries(state.status, publicEntries);
-      publish();
-    })().catch(() => {
-      // A public origin probe is an independent observation. Local health and
-      // repair actions must not fail because one public request is unavailable.
-    }).finally(() => { publicPolling = null; });
-    return publicPolling;
+  async function setAutomatic(value) {
+    if (!settings.root || typeof value !== 'boolean' || state.busy) throw new Error('无法切换自动修复。');
+    settings.autoRoot = value ? settings.root : '';
+    watchdog.reset();
+    await saveSettings();
+    event(value ? '已允许自动修复当前安装' : '已关闭自动修复');
+    publish();
+  }
+  function stage(message) { state.busy = message; event(message); publish(); }
+  function commit(status) {
+    state.status = status; healthError = '';
+    state.connectionReport = status.publicEntry?.configured && status.publicEntry.state !== 'unchecked'
+      ? { checkedAt: status.checkedAt, ...status.publicEntry } : null;
+    publish();
   }
   async function refresh({ fresh = true } = {}) {
     if (polling) return polling;
     if (state.busy || !settings.root) return;
+    const id = ++generation;
+    const root = settings.root;
     polling = (async () => {
       try {
-        state.status = await health(settings.root, undefined, process.platform, fetchRelease,
+        const local = await health(root, undefined, process.platform, fetchRelease,
           { includePublic: false, serviceCacheMs: fresh ? 0 : 4000, sshCacheMs: fresh ? 0 : 4000 });
-        healthError = '';
+        if (id !== generation) return;
+        const old = state.status;
+        const reuse = old?.root === root && old.publicEntries?.length &&
+          old.publicEntries.length === local.publicUrls?.length && old.publicEntries.every((entry,i) =>
+            entry.url === local.publicUrls[i]) && Date.now() - old.checkedAt < 15_000;
+        commit(reuse ? mergePublicEntries(local, old.publicEntries) : local);
+        // Never hold a UI operation behind a slow public probe.
+        void probePublicEntries(local, fetchRelease, 2500).then(entries => {
+          if (id !== generation || state.busy || settings.root !== root) return;
+          const checked = mergePublicEntries(local, entries);
+          commit(checked);
+          if (!fresh && automatic() && !state.recoveryRequired) {
+            const targets = watchdog.observe(checked);
+            if (targets.length) void restore(targets).catch(() => {});
+          }
+        }).catch(() => {});
       } catch (error) {
-        healthError = error.message;
-        state.status = null;
-      } finally {
-        polling = null;
-        publish();
-        void refreshPublic();
-      }
+        if (id !== generation) return;
+        healthError = error.message; state.status = null; watchdog.reset(); publish();
+      } finally { if (id === generation) polling = null; }
     })();
     return polling;
   }
@@ -73,13 +89,16 @@ export function createManagerSession({ app, dialog, shell, fetchRelease, getWind
   }
   async function exclusive(label, fn) {
     if (state.busy) throw new Error('已有操作正在进行。');
-    // A read already in progress must finish before a mutation uses its snapshot.
-    if (polling) await polling;
-    if (state.busy) throw new Error('已有操作正在进行。');
+    // Invalidate in-flight observations. Mutations always re-read ownership.
+    generation++; polling = null;
+    const previous = state.status;
     state.busy = label; state.error = ''; state.result = ''; state.updateProgress = null; event(label); publish();
     try { return await fn(); }
     catch (error) { showError(error); throw error; }
-    finally { state.busy = ''; await refresh({ fresh: false }); publish(); }
+    finally {
+      state.busy = ''; publish();
+      if (state.status === previous || !state.status || state.error) void refresh();
+    }
   }
   async function waitStopped() {
     for (let i = 0; i < 30; i++) {
@@ -133,42 +152,131 @@ export function createManagerSession({ app, dialog, shell, fetchRelease, getWind
   }
   async function requireCompletedUpdate() {
     if (state.recoveryRequired) throw new Error('请先恢复中断的更新。');
+    let job;
+    try { job = JSON.parse(readFileSync(path.join(settings.root, 'output/web-update/active.json'), 'utf8')); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    if (job?.status === 'running') throw new Error('网页更新尚未结束，暂缓操作。');
     state.recoveryRequired = true;
     // Leave the guard set if the journal is unreadable or damaged.
     state.recoveryRequired = Boolean(await pendingUpdate(settings.root));
     if (state.recoveryRequired) throw new Error('请先恢复中断的更新。');
   }
+  function inspect(includePublic = false) {
+    return health(settings.root, undefined, process.platform, fetchRelease, { includePublic, publicTimeout: 2500 });
+  }
+  function checkOwner(status) {
+    if (['conflict', 'unowned'].includes(status.state) || status.sshTunnel?.conflict) {
+      throw new Error('请先解决服务归属或端口冲突。');
+    }
+  }
+  async function verifyLive() {
+    stage('正在验证会话和公网入口');
+    const deadline = Date.now() + 8000;
+    let status;
+    do {
+      status = await inspect(true);
+      commit(status);
+      if (status.state === 'healthy' && status.publicEntries.every(entry => entry.reachable)) break;
+      if (status.service.running && status.backend.ready && !status.desktop && !status.desktopDebug.reachable) break;
+      if (Date.now() + 2500 >= deadline) break;
+      await new Promise(resolve => setTimeout(resolve, 450));
+    } while (Date.now() < deadline);
+    state.result = recoverySummary(status);
+    event(state.result);
+    return status;
+  }
   async function action(kind) {
     if (!settings.root) throw new Error('请先选择安装目录。');
     if (!['Start', 'Stop', 'Restart'].includes(kind)) throw new Error('Invalid action.');
-    return exclusive(kind === 'Start' ? '正在开启 Remote' : kind === 'Stop' ? '正在关闭 Remote' : '正在重启 Remote',
-      async () => {
-        await requireCompletedUpdate();
-        if (kind !== 'Start') await stop();
-        if (kind === 'Stop') event('Remote 已关闭');
-        else {
-          await start();
-          const status = await verify({ requireDesktop: false });
-          event(status.desktop ? 'Remote 已启动' : 'Remote 已启动，Desktop 同步待就绪');
+    return exclusive('正在检查服务归属', async () => {
+      await requireCompletedUpdate();
+      const status = await inspect();
+      checkOwner(status);
+      watchdog.reset();
+      if (kind === 'Stop') {
+        stage('正在关闭受管服务和隧道');
+        if (status.service.fast) await windowsServices(status, 'Stop');
+        else await stop();
+        const after = await inspect();
+        commit(after);
+        if (after.service.running || after.service.enabled || after.service.active ||
+            after.sshTunnel?.ready || after.backend.reachable || after.state !== 'stopped') {
+          throw new Error('部分服务仍在运行或尚未禁用，请检查任务状态。');
         }
-      });
+        state.result = 'Remote 已关闭'; event(state.result); return;
+      }
+      stage(kind === 'Start' ? '正在启动服务和隧道' : '正在重启服务和隧道');
+      if (status.service.fast) {
+        await windowsServices(status, kind);
+      } else {
+        if (kind === 'Restart') await stop();
+        await start();
+      }
+      if (!status.desktop && !status.desktopDebug.reachable && status.service.installed &&
+          (status.service.fast || process.platform === 'darwin' && !status.service.running)) {
+        await launchMissingDesktop(status.desktopDebug.port).catch(() => event('请检查 Codex Desktop 启动状态'));
+      }
+      const after = await verifyLive();
+      if (!after.service.running || !after.backend.ready) throw new Error(state.result);
+    });
   }
   async function openRemote() {
     const info = await installation(settings.root);
-    await shell.openExternal(info.publicUrl || info.localUrl);
+    const status = state.status;
+    const route = status?.root === info.root && Date.now() - status.checkedAt < 20_000 &&
+      status.publicEntries?.find(entry => entry.reachable && info.publicUrls.includes(entry.url));
+    await shell.openExternal(route?.url || info.publicUrl || info.localUrl);
   }
   async function diagnose() {
-    return exclusive('正在复检连接', async () => {
-      const local = await health(settings.root, undefined, process.platform, fetchRelease, { includePublic: false });
-      const info = await installation(settings.root);
-      const publicEntries = await probePublicEntries(info, fetchRelease, 12_000);
-      const status = mergePublicEntries(local, publicEntries);
-      state.status = status;
-      state.connectionReport = { checkedAt: status.checkedAt, ...status.publicEntry };
-      event(status.publicEntry.reachable ? '公网复检通过' : '公网复检完成，需查看诊断结果');
+    return exclusive('正在复检所有入口', async () => {
+      const status = await inspect(true);
+      commit(status);
+      state.result = recoverySummary(status);
+      event(state.result);
+    });
+  }
+  async function restore(automaticTargets) {
+    const selected = settings.root;
+    return exclusive(automaticTargets ? '正在自动修复' : '正在诊断故障', async () => {
+      if (!automaticTargets) {
+        const { response } = await dialog.showMessageBox(getWindow(), {
+          type: 'question', title: '一键修复', message: '检查并修复异常的受管服务？',
+          detail: '只重建异常组件。必要时启动未运行的 Codex，不会关闭正在运行的桌面端。外部隧道需要单独确认。',
+          buttons: ['取消', '开始修复'], defaultId: 1, cancelId: 0
+        });
+        if (response !== 1) return;
+      }
+      if (selected !== settings.root || (automaticTargets && !automatic())) return;
+      await requireCompletedUpdate();
+      const status = await inspect(true);
+      checkOwner(status); commit(status);
+      if (!status.service.enabled) throw new Error('Remote 已关闭，请先开启。');
+      const plan = faults(status).map(item => item.target).filter(t => !automaticTargets || automaticTargets.includes(t));
+      if (!plan.length) {
+        state.result = recoverySummary(status);
+        event(state.result); return;
+      }
+      const names = { Server: '本地服务', SshTunnel: 'SSH', Tunnel: 'Cloudflare', Desktop: 'Desktop' };
+      stage(`正在修复${plan.map(t => names[t]).join('、')}`);
+      const owned = plan.filter(t => t !== 'Desktop');
+      if (owned.length) {
+        if (status.service.fast) await windowsServices(status, 'Repair', owned);
+        else for (const target of owned) await repairControl(status, target);
+      }
+      if (plan.includes('Desktop')) {
+        const launched = await launchMissingDesktop(status.desktopDebug.port);
+        if (!launched) event('保留正在运行的 Desktop，请检查调试端口');
+      }
+      await verifyLive();
     });
   }
   async function repair(target) {
+    if (target === 'All') {
+      await restore();
+      if (process.platform === 'darwin' && state.result && state.status?.desktop &&
+          state.status.publicEntries?.some(entry => entry.state === 'http-error')) return repair('Tunnel');
+      return;
+    }
     if (!['Server', 'Desktop', 'Tunnel', 'SshTunnel'].includes(target)) throw new Error('未知修复目标。');
     const selectedRoot = settings.root;
     return exclusive('正在修复连接', async () => {
@@ -182,13 +290,29 @@ export function createManagerSession({ app, dialog, shell, fetchRelease, getWind
           return;
         }
         const processes = await listDesktopProcesses();
+        if (status.desktopDebug.targetReady && status.service.enabled) {
+          const { response } = await dialog.showMessageBox(getWindow(), {
+            type: 'question', title: '修复 Desktop 同步', message: '重启 Remote 服务以重连 Desktop？',
+            buttons: ['取消', '重启 Remote'], defaultId: 1, cancelId: 0
+          });
+          if (response !== 1 || selectedRoot !== settings.root) return;
+          await requireCompletedUpdate();
+          if (status.service.fast) await windowsServices(status, 'Repair', ['Server']);
+          else await repairControl(status, 'Server');
+          await verifyLive();
+          return;
+        }
         if (processes.some(candidate => candidate.debugPort > 0)) {
           state.result = '当前 Codex 已带调试端口，Remote 正在后台自动重连；无需重启。';
           event(state.result);
           return;
         }
         const candidate = processes[0];
-        if (!candidate) throw new Error('未找到可恢复的 Codex Desktop 进程。');
+        if (!candidate) {
+          await launchMissingDesktop(status.desktopDebug.port);
+          await verifyLive();
+          return;
+        }
         const { response } = await dialog.showMessageBox(getWindow(), {
           type: 'warning', title: '重启 Codex 并恢复 Remote',
           message: '关闭并重启当前 Codex？',
@@ -241,6 +365,10 @@ export function createManagerSession({ app, dialog, shell, fetchRelease, getWind
       if (response !== 1) return;
       if (settings.root !== selectedRoot) throw new Error('安装目录已改变，请重新确认修复。');
       state.connectionReport = null;
+      if (status.service?.fast) {
+        await windowsServices(status, 'Repair', [target]);
+        await verifyLive(); return;
+      }
       await repairControl(status, target, undefined, process.platform, selectedTunnel);
       if (target === 'Server') {
         const checked = await verify({ requireDesktop: false });
@@ -248,7 +376,7 @@ export function createManagerSession({ app, dialog, shell, fetchRelease, getWind
         state.result = checked.desktop ? 'Remote 已重新启动，Desktop 同步已恢复。'
           : 'Remote 已重新启动，但 Desktop 仍未提供调试连接。请在“Desktop 同步”右侧点击“重启 Codex 并恢复”。';
         event(state.result);
-        void refreshPublic(checked);
+        commit(checked);
         return;
       }
       const info = await installation(settings.root);
@@ -259,18 +387,22 @@ export function createManagerSession({ app, dialog, shell, fetchRelease, getWind
           probePublicEntries(info, fetchRelease, 1500)
         ]);
         checked = mergePublicEntries(local, publicEntries);
-        if (checked.publicEntry.reachable) break;
+        const relevant = publicEntries.filter((_, index) => target === 'SshTunnel'
+          ? index === 0 : routeFor(local, index) !== 'SshTunnel');
+        checked = { ...checked, verifiedEntry: relevant.find(entry => !entry.reachable) || relevant[0] ||
+          { reachable: false, detail: '未配置对应的公网入口。' } };
+        if (checked.verifiedEntry.reachable || attempt >= 2) break;
         if (target === 'Tunnel' && attempt < 3) await new Promise(resolve => setTimeout(resolve, 1000));
         if (target === 'SshTunnel' && attempt < 4) await new Promise(resolve => setTimeout(resolve, 1000));
       }
       state.status = checked;
-      state.connectionReport = { checkedAt: checked.checkedAt, ...checked.publicEntry };
-      state.result = target === 'Tunnel' ? checked.publicEntry.reachable
+      state.connectionReport = { checkedAt: checked.checkedAt, ...checked.verifiedEntry };
+      state.result = target === 'Tunnel' ? checked.verifiedEntry.reachable
         ? 'Cloudflare 已重新启动，公网入口复检通过。'
-        : `Cloudflare 已重新启动，公网入口尚未确认恢复：${checked.publicEntry.detail}`
-        : target === 'SshTunnel' ? checked.publicEntry.reachable
+        : `Cloudflare 已重新启动，公网入口尚未确认恢复：${checked.verifiedEntry.detail}`
+        : target === 'SshTunnel' ? checked.verifiedEntry.reachable
           ? 'SSH 反向隧道已重新启动，主入口复检通过。'
-          : `SSH 反向隧道已重新启动，主入口尚未确认恢复：${checked.publicEntry.detail}`
+          : `SSH 反向隧道已重新启动，主入口尚未确认恢复：${checked.verifiedEntry.detail}`
           : 'Remote 已重新启动，请查看健康状态。';
       event(state.result);
     });
@@ -441,5 +573,5 @@ export function createManagerSession({ app, dialog, shell, fetchRelease, getWind
     }
     await detectDirectory();
   }
-  return { state, settings, event, snapshot, saveSettings, refresh, showError, exclusive, action, openRemote, diagnose, repair, security, checkUpdate, update, recoverInstallation, chooseDirectory, selectDirectory, detectDirectory, restoreDirectory };
+  return { state, settings, event, setAutomatic, snapshot, saveSettings, refresh, showError, exclusive, action, openRemote, diagnose, repair, security, checkUpdate, update, recoverInstallation, chooseDirectory, selectDirectory, detectDirectory, restoreDirectory };
 }

@@ -52,10 +52,14 @@ function App() {
   const conflict = status && ['conflict', 'unowned'].includes(status.state);
   const stale = !status || now - status.checkedAt > 20_000;
   const canControl = Boolean(status) && !conflict && !state.healthError && !stale && !state.recoveryRequired;
-  const canRepair = canControl && status?.service.running && status.service.enabled;
+  const canRepair = canControl && status?.service.enabled;
+  const entries = status?.publicEntries || [];
+  const pendingProbe = entries.some(entry => ['unknown', 'unchecked'].includes(entry.state));
+  const partial = entries.some(entry => entry.reachable) && entries.some(entry => !entry.reachable);
+  const running = Boolean(status?.service.running || status?.service.active);
+  const publicIssue = entries.some(entry => !entry.reachable && entry.state !== 'unchecked');
   const cloudflareIssue = status?.tunnel.managed && !status.tunnel.ready ||
-    status?.publicEntry.configured && status.publicEntry.state !== 'unchecked' &&
-      !status.publicEntry.reachable && !status?.sshTunnel.managed;
+    publicIssue && (!status?.sshTunnel.managed || entries.slice(1).some(entry => !entry.reachable));
   const sshIssue = status?.sshTunnel.managed && (!status.sshTunnel.ready || !status.sshTunnel.supervised ||
     status?.publicEntry.configured && ['http-error', 'unexpected'].includes(status.publicEntry.state));
   const repairTunnel = () => { setDiagnosing(true); void perform(() => window.manager.repair('Tunnel')); };
@@ -63,12 +67,15 @@ function App() {
   const tunnelRepairable = status?.tunnel.managed || state.platform === 'darwin';
   const sshRepairable = state.platform === 'win32' && Boolean(status?.sshTunnel.managed);
   const text = state.busy ? state.updateProgress ? state.updateProgress.status === 'recovering' ? '正在恢复' : '正在更新' : state.busy
-    : state.healthError ? '检测未完成' : status ? labels[status.state] : state.root ? '正在检测' : '选择安装目录';
+    : state.healthError ? '检测未完成' : status ? status.state === 'stopped' && status.service.enabled ? '服务未运行'
+      : status.state === 'healthy' && pendingProbe ? '公网待确认'
+      : status.state === 'degraded' && partial && status.desktop && status.backend.ready ? '部分入口异常'
+      : labels[status.state] : state.root ? '正在检测' : '选择安装目录';
   const issue = error || state.error || state.healthError;
   const publicValue = !status?.publicEntry.configured ? '未设置'
     : status.publicEntry.state === 'unchecked' ? '检测中'
       : status.publicEntry.reachable ? '可达'
-        : status.publicEntry.state === 'unknown' ? '待确认' : '响应异常';
+        : status.publicEntry.state === 'unknown' ? '待确认' : status.publicEntry.httpStatus ? `HTTP ${status.publicEntry.httpStatus}` : '响应异常';
   const report = state.connectionReport || status?.publicEntry;
   return <main>
     <header>
@@ -79,15 +86,15 @@ function App() {
     <section className="overview">
       <div className="status-line">
         <div className="status-copy">
-          <h2 aria-live="polite"><span className={`status-dot ${state.busy ? 'working' : stale || state.healthError ? '' : status?.state}`} />{text}</h2>
+          <h2 aria-live="polite"><span className={`status-dot ${state.busy ? 'working' : stale || state.healthError || pendingProbe && status?.state === 'healthy' ? '' : status?.state}`} />{text}</h2>
           <p>{status ? `Remote v${status.version}` : 'Remote'}
             {status && !state.busy ? ` · ${stale ? '状态已过期' : now - status.checkedAt < 5000 ? '刚刚检查' : `${Math.max(0, Math.floor((now - status.checkedAt) / 1000))} 秒前检查`}` : ''}</p>
         </div>
         <div className="actions">
-          <button className="service-toggle" role="switch" aria-checked={Boolean(status?.service.running)}
-            aria-label={status?.service.running ? '关闭 Remote' : '开启 Remote'}
-            title={status?.service.running ? '关闭 Remote' : '开启 Remote'} disabled={disabled || !canControl}
-            onClick={() => void perform(() => window.manager.action(status?.service.running ? 'Stop' : 'Start'))}>
+          <button className="service-toggle" role="switch" aria-checked={running}
+            aria-label={running ? '关闭 Remote' : '开启 Remote'}
+            title={running ? '关闭 Remote' : '开启 Remote'} disabled={disabled || !canControl}
+            onClick={() => void perform(() => window.manager.action(running ? 'Stop' : 'Start'))}>
             <span className="toggle-track"><span /></span>
           </button>
         </div>
@@ -95,7 +102,9 @@ function App() {
       <div className="launch">
         <button className="primary" disabled={disabled || !status?.backend.reachable || stale}
           onClick={() => void perform(window.manager.open)}><ExternalLink size={16} />打开 Remote</button>
-        <IconButton title="重启 Remote" disabled={disabled || !canControl || !status?.service.running}
+        <button disabled={disabled || !canRepair} onClick={() => void perform(() => window.manager.repair('All'))}>
+          <Wrench size={15} />一键修复</button>
+        <IconButton title="重启 Remote" disabled={disabled || !canControl || !status?.service.enabled}
           onClick={() => void perform(() => window.manager.action('Restart'))}><RotateCw size={16} /></IconButton>
       </div>
     </section>
@@ -120,8 +129,8 @@ function App() {
           <Row name="本地服务" value={status ? status.backend.reachable ? `${status.backend.ms} ms` : '未响应' : '等待检测'} good={status?.backend.reachable} stale={stale}
             action={status && !status.backend.ready && <IconButton title={status.service.running ? '修复本地服务' : '开启 Remote'} disabled={disabled || !canControl}
               onClick={() => void perform(() => status.service.running ? window.manager.repair('Server') : window.manager.action('Start'))}><Wrench size={14} /></IconButton>} />
-          <Row name="Desktop 同步" value={status ? status.desktop ? '已连接' : '未就绪' : '等待检测'} good={status?.desktop} stale={stale}
-            action={status && !status.desktop && <IconButton title="重启 Codex 并恢复" disabled={disabled || !canRepair}
+          <Row name="Desktop 同步" value={status ? status.desktop ? status.sessionReady === true ? '会话可读' : '已连接 · 未验证会话' : '未就绪' : '等待检测'} good={status?.desktop && status.sessionReady == null ? undefined : status?.desktop} stale={stale}
+            action={status && !status.desktop && <IconButton title="恢复 Desktop 同步" disabled={disabled || !canRepair}
               onClick={() => void perform(() => window.manager.repair('Desktop'))}><RotateCw size={14} /></IconButton>} />
           <Row name="访问密码" value={status ? status.passwordConfigured ? '已设置' : '未设置' : '等待检测'} good={status?.passwordConfigured} stale={stale}
             action={<IconButton title="修改访问密码" disabled={disabled || !state.root || state.recoveryRequired} onClick={() => devices(true)}><KeyRound size={14} /></IconButton>} />
@@ -144,20 +153,31 @@ function App() {
           {(status?.publicEntries || []).slice(1).map((entry, index) => <Row key={entry.url || index}
             name={`公网备用 ${index + 1}`}
             value={!entry.configured ? '未设置' : entry.state === 'unchecked' ? '检测中'
-              : entry.reachable ? '可达' : entry.state === 'unknown' ? '待确认' : '响应异常'}
+              : entry.reachable ? '可达' : entry.state === 'unknown' ? '待确认' : entry.httpStatus ? `HTTP ${entry.httpStatus}` : '响应异常'}
             good={entry.reachable ? true
-              : ['unknown', 'unchecked'].includes(entry.state) || !entry.configured ? undefined : false} stale={stale} />)}
+              : ['unknown', 'unchecked'].includes(entry.state) || !entry.configured ? undefined : false} stale={stale}
+            action={!entry.reachable && entry.state !== 'unchecked' && <>
+              {tunnelRepairable && <IconButton title={`修复备用入口 ${index + 1} 的隧道`} disabled={disabled || !canRepair}
+                onClick={repairTunnel}><Wrench size={14} /></IconButton>}
+              <IconButton title={`复检备用入口 ${index + 1}`} disabled={disabled} onClick={diagnose}><ScanSearch size={14} /></IconButton>
+            </>} />)}
           <Row name="Remote 登录启动" value={status ? status.service.enabled ? '已启用' : '未启用' : '等待检测'} stale={stale} />
         </dl>
+        <label className="automatic"><input type="checkbox" checked={Boolean(state.automatic)}
+          disabled={disabled || !state.root || state.recoveryRequired}
+          onChange={event => { const value = event.target.checked; void perform(() => window.manager.automatic(value)); }} />
+          自动修复受管服务和隧道</label>
         {diagnosing && <section className="connection-report" aria-label="连接诊断">
           <div className="section-heading"><h3>连接诊断</h3><IconButton title="收起连接诊断" onClick={() => setDiagnosing(false)}><X size={14} /></IconButton></div>
-          <p className="detail" role="status">{report?.detail || '正在检查连接。'}</p>
+          {entries.length > 1 ? entries.map((entry, index) => <p className="detail" key={entry.url || index}>
+            {index ? `备用 ${index}` : '主入口'} · {entry.url} · {entry.detail}</p>)
+            : <p className="detail" role="status">{report?.detail || '正在检查连接。'}</p>}
           {state.connectionReport && <p className="meta">复检于 {new Date(state.connectionReport.checkedAt).toLocaleTimeString('zh-CN', { hour12: false })}</p>}
           <div className="inline-actions">
             <button disabled={disabled} onClick={diagnose}><RefreshCw size={14} />重新检测</button>
             <button disabled={disabled || !status?.publicEntry.configured} onClick={() => void perform(window.manager.open)}><ExternalLink size={14} />打开入口</button>
             {tunnelRepairable && cloudflareIssue && <button disabled={disabled || !canRepair}
-              onClick={repairTunnel}><Wrench size={14} />一键修复</button>}
+              onClick={repairTunnel}><Wrench size={14} />修复 Cloudflare</button>}
             {sshRepairable && sshIssue && <button disabled={disabled || !canRepair}
               onClick={repairSshTunnel}><Wrench size={14} />修复国内入口</button>}
           </div>

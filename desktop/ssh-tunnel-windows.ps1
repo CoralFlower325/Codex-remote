@@ -3,14 +3,14 @@ param(
   [Parameter(Mandatory = $true)]
   [string]$Root,
   [Parameter(Mandatory = $true)]
-  [ValidateSet("Status", "Start", "Stop", "Repair")]
+  [ValidateSet("Status", "Start", "Stop", "Repair", "Library")]
   [string]$Action
 )
 
 $ErrorActionPreference = "Stop"
 $Root = (Resolve-Path -LiteralPath $Root).Path.TrimEnd('\')
 $envPath = Join-Path $Root ".env"
-if (-not (Test-Path -LiteralPath $envPath)) { throw "The selected installation has no .env file." }
+if ($Action -ne "Library" -and -not (Test-Path -LiteralPath $envPath)) { throw "The selected installation has no .env file." }
 
 function Read-DotEnv {
   param([string]$Path)
@@ -70,7 +70,7 @@ function Get-TunnelConfig {
   if ($remotePort -lt 1 -or $remotePort -gt 65535 -or $localPort -lt 1 -or $localPort -gt 65535) {
     throw "SSH tunnel ports must be from 1 to 65535."
   }
-  if (-not (Test-Path -LiteralPath $keyPath)) {
+  if ($Action -ne "Library" -and -not (Test-Path -LiteralPath $keyPath)) {
     throw "SSH private key was not found at the configured path."
   }
   return @{
@@ -235,6 +235,7 @@ function Start-OwnedTunnel {
   throw "The managed SSH tunnel did not become ready."
 }
 
+if ($Action -eq "Library") { return }
 $config = Get-TunnelConfig
 if (-not $config.managed) {
   @{ configured = $false; managed = $false; ready = $false } | ConvertTo-Json -Compress

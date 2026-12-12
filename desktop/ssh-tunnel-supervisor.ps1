@@ -93,9 +93,9 @@ while ($true) {
       "-o", "IdentitiesOnly=yes",
       "-o", "BatchMode=yes",
       "-o", "ExitOnForwardFailure=yes",
-      "-o", "ServerAliveInterval=30",
-      "-o", "ServerAliveCountMax=3",
-      "-o", "ConnectTimeout=15",
+      "-o", "ServerAliveInterval=5",
+      "-o", "ServerAliveCountMax=2",
+      "-o", "ConnectTimeout=6",
       "-E", (Quote-Argument $sshLog),
       "-R", "127.0.0.1:$($config.remotePort):127.0.0.1:$($config.localPort)",
       "$($config.user)@$($config.host)"

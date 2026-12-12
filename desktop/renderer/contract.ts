@@ -6,7 +6,8 @@ export type Status = {
   root: string; version: string; localUrl: string; publicUrl: string; publicUrls: string[];
   checkedAt: number;
   state: 'healthy' | 'degraded' | 'stopped' | 'conflict' | 'unowned';
-  service: { running: boolean; enabled: boolean; installed: boolean };
+  sessionReady?: boolean | null;
+  service: { active?: boolean; running: boolean; enabled: boolean; installed: boolean };
   backend: { reachable: boolean; ready: boolean; ms: number }; desktop: boolean; passwordConfigured: boolean;
   diagnostics: string[];
   tunnel: { managed: boolean; ready: boolean };
@@ -21,7 +22,7 @@ export type Status = {
 };
 export type State = {
   root: string; version: string; platform: string; packaged: boolean; launchAtLogin: boolean;
-  recoveryRequired: boolean;
+  automatic?: boolean; recoveryRequired: boolean;
   status: Status | null; busy: string; error: string; healthError: string; result: string;
   release: { available: boolean; version: string; notes: string } | null;
   events: { time: number; message: string }[];
@@ -44,7 +45,7 @@ export interface Bridge {
   detect(): Promise<Result>; select(directory: string): Promise<Result>;
   action(action: string): Promise<Result>; open(): Promise<Result>; folder(): Promise<Result>;
   check(): Promise<Result>; update(): Promise<Result>; recover(): Promise<Result>; login(value: boolean): Promise<Result>;
-  diagnose(): Promise<Result>; repair(target: string): Promise<Result>; logs(kind: string): Promise<Result>;
+  automatic(value: boolean): Promise<Result>; diagnose(): Promise<Result>; repair(target: string): Promise<Result>; logs(kind: string): Promise<Result>;
   security(request: AuthRequest): Promise<Result>;
   quit(): Promise<Result>; subscribe(listener: (state: State) => void): () => void;
 }

@@ -2,8 +2,8 @@ import { build } from 'esbuild';
 import { readFile } from 'node:fs/promises';
 
 await build({
-  entryPoints: ['src/desktop-relay/automations.ts'],
-  outfile: 'dist/desktop-relay/automations.js',
+  entryPoints: ['src/desktop-relay/automations.ts', 'src/desktop-relay/app-server.ts'],
+  outdir: 'dist/desktop-relay',
   bundle: true,
   platform: 'browser',
   format: 'iife',
