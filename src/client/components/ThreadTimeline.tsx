@@ -940,7 +940,8 @@ export const ThreadTimeline = memo(function ThreadTimeline({
   // in multiple commits; settle each height change before its paint instead
   // of waiting another idle window for ResizeObserver to repair the jump.
   useLayoutEffect(() => {
-    if (virtualActive && historySettleRef.current && !scrollActivityRef.current!.hasTouchIntent) {
+    const settling = historySettleRef.current || performance.now() < virtualRestoreGuardUntilRef.current;
+    if (virtualActive && settling && !scrollActivityRef.current!.hasTouchIntent) {
       restoreReadingPosition();
     }
   }, [virtualActive, virtualHeight, restoreReadingPosition]);
