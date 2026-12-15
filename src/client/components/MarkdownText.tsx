@@ -26,6 +26,11 @@ export const MarkdownText = memo(function MarkdownText({ text, assistant = false
 });
 
 const MarkdownBlock = memo(function MarkdownBlock({ text, assistant }: { text: string; assistant: boolean }) {
+  // A single unformatted line is already a paragraph. Keep all punctuation
+  // with Markdown/GFM semantics (including autolinks) on the full parser.
+  if (/^[\p{L}\p{N}][\p{L}\p{N} ,!?\u3001\u3002\uff0c\uff01\uff1f]*$/u.test(text) && !text.endsWith(' ')) {
+    return <p>{text}</p>;
+  }
   return (
     <ReactMarkdown
       remarkPlugins={assistant ? assistantPlugins : regularPlugins}

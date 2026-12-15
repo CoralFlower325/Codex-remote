@@ -7,7 +7,7 @@ Cloudflare 凭据，也不代理聊天、认证、终端或其他私有内容。
 
 ## 安装管理器 0.3.4
 
-Remote 运行时更新使用 `v0.3.4`，管理器安装包继续使用独立、非 latest 的
+Remote 运行时更新使用 `v0.3.5`，管理器安装包继续使用独立、非 latest 的
 `manager-v0.3.4` Release，避免 Remote 把管理器版本误判成新版 Remote。
 
 | 系统 | 官方下载 |
@@ -30,7 +30,7 @@ Remote 运行时更新使用 `v0.3.4`，管理器安装包继续使用独立、�
 管理器 0.3.4 将本机检测与修复从公网探测中解耦，并增加用户确认后的
 Codex 重启恢复入口。普通启动和 Codex++ 启动都不会被后台自动关闭；
 只有用户点击“重启 Codex 并恢复”后才会重启，且仅使用本机回环调试参数。
-Remote 0.3.4 已发布，运行包位于 `v0.3.4`；管理器为 0.3.4。
+Remote 0.3.5 已发布，运行包位于 `v0.3.5`；管理器为 0.3.4。
 运行包 Ed25519 清单签名已启用，与仍暂停的 AU 和 macOS 应用签名分别管理。
 
 English: install manager 0.3.4 manually over the old app, reopen it and select the same

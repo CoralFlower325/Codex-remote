@@ -30,7 +30,7 @@ import type { QueuedSubmission } from './queued-messages';
 import { loadedOutline, mergeOutlineTurns } from './thread-navigation';
 import type { ChatEventListener, ChatTransport } from './chat-transport';
 import { isTaskThread } from '../shared/thread-source';
-import { EarlierPageChain, HistoryPrefetch, invalidateAfterCompaction, prepareHistoryPage } from './history-prefetch';
+import { type EarlierResponse, EarlierPageChain, invalidateAfterCompaction, prepareHistoryPage } from './history-prefetch';
 import { streamFlushDelayMs } from './streaming-refresh';
 import type { BeforeHistoryCommit } from './history-scroll';
 import { markStartup } from './startup';
@@ -161,15 +161,8 @@ export function useRemote({
   const outlineRefreshRef = useRef<(() => void) | null>(null);
   const historyRequestsRef = useRef(new ReadRequests());
   const permissionRequestsRef = useRef(new ReadRequests());
-  const earlierPageRef = useRef(new HistoryPrefetch());
-  // Successor pages prepared while upward travel lasts, keyed like the
-  // immediate speculative page. Commits never consume them speculatively;
-  // selection changes abort and drop the whole chain.
   const earlierChainRef = useRef(new EarlierPageChain());
-  const clearEarlierPages = useCallback(() => {
-    earlierPageRef.current.clear();
-    earlierChainRef.current.clear();
-  }, []);
+  const clearEarlierPages = useCallback(() => earlierChainRef.current.clear(), []);
 
   const directory = useWorkspaceDirectory({ bootstrap, disposedRef, authExpiredRef, setLastError });
   const { threads, threadsLoading, models, projects, showArchived } = directory.state;
@@ -251,8 +244,9 @@ export function useRemote({
     restartTaskRead();
     requestMetadataRecovery(true);
     historyRequestsRef.current.cancel();
+    clearEarlierPages();
     connectionRef.current?.reconnect();
-  }, [authenticated, requestMetadataRecovery, restartTaskRead]);
+  }, [authenticated, clearEarlierPages, requestMetadataRecovery, restartTaskRead]);
 
   const fetchHistoryPage = useCallback(async (threadId: string, before: string | null = null, direction: 'before' | 'after' = 'before') => {
     const query = historyPageQuery(threadId, before, direction);
@@ -599,6 +593,7 @@ export function useRemote({
         });
         markStartup('chat');
         if (!preserveHistory) {
+          if (olderHistoryCursorRef.current !== page.nextCursor) clearEarlierPages();
           olderHistoryCursorRef.current = page.nextCursor;
           setHasMoreHistory(page.nextCursor !== null);
         }
@@ -640,7 +635,7 @@ export function useRemote({
         }
       }
     },
-    [clearStreamingDeltas, flushStreamingDeltas, getThread, metadataError, watchThread]
+    [clearEarlierPages, clearStreamingDeltas, flushStreamingDeltas, getThread, metadataError, watchThread]
   );
 
   useEffect(() => {
@@ -702,13 +697,15 @@ export function useRemote({
   }, [authenticated, bridgeStatus.status, connected, activeThreadId, selectionRevision, showArchived, rpc, openThread]);
 
   const loadEarlierPage = useCallback(async (
-    threadId: string, cursor: string, version: number, signal: AbortSignal, withInitialTimings: boolean
-  ): Promise<ThreadHistoryPage> => {
+    threadId: string, cursor: string, version: number, signal: AbortSignal, lookahead: number
+  ): Promise<EarlierResponse> => {
     const historyRevision = historyRevisionRef.current;
     const turnRevision = turnRevisionRef.current;
+    const query = historyPageQuery(threadId, cursor, 'before');
+    if (lookahead && query.has('before')) query.set('lookahead', String(lookahead));
     const [page, initialTimings] = await Promise.all([
-      fetchHistoryPage(threadId, cursor),
-      !withInitialTimings || timedThreadRef.current === threadId ? Promise.resolve(null)
+      api<EarlierResponse>(`/api/thread/history?${query}`, { signal, cache: 'no-store', timeoutMs: historyConfig.readTimeoutMs }),
+      timedThreadRef.current === threadId ? Promise.resolve(null)
         : historyRequestsRef.current.get<Pick<ThreadHistoryPage, 'turns' | 'turnsCursor' | 'activeTurnId'>>(
           `/api/thread/timings?${new URLSearchParams({ threadId, fresh: '1' })}`, historyConfig.readTimeoutMs, 3)
     ]);
@@ -745,48 +742,24 @@ export function useRemote({
       initialTimings ? initialTimings.turnsCursor : turnsCursorRef.current, signal
     );
     return initialTimings ? { ...prepared, turns: [...initialTimings.turns, ...prepared.turns] } : prepared;
-  }, [fetchHistoryPage]);
-
-  const prepareEarlierHistory = useCallback(() => {
-    const threadId = activeThreadRef.current;
-    const cursor = olderHistoryCursorRef.current;
-    const version = selectionVersionRef.current;
-    if (!threadId || cursor === null) return null;
-    const key = JSON.stringify([version, threadId, cursor]);
-    const chained = earlierChainRef.current.take(key);
-    if (chained) {
-      // A failed speculation never surfaces here; the foreground retries fresh.
-      return chained.catch(() => earlierPageRef.current.read(key,
-        signal => loadEarlierPage(threadId, cursor, version, signal, true)));
-    }
-    return earlierPageRef.current.read(key, signal => loadEarlierPage(threadId, cursor, version, signal, true));
-  }, [loadEarlierPage]);
+  }, []);
 
   const prefetchEarlierHistory = useCallback(async (travellingUp = false) => {
-    if (loadingHistoryRef.current) return;
-    // Speculation never changes loading/error state; a foreground read can retry.
-    let page: ThreadHistoryPage | null = null;
-    try { page = await prepareEarlierHistory(); } catch { /* Retain the visible conversation. */ }
-    if (!travellingUp || !page) return;
-    const threadId = activeThreadRef.current;
+    const thread = activeThreadRef.current;
+    const cursor = olderHistoryCursorRef.current;
     const version = selectionVersionRef.current;
-    let cursor = page.nextCursor;
-    // Upward travel only: hold up to two successor pages ready so following
-    // gestures land from memory. Settled or underfilled reading keeps the
-    // single speculative page above.
-    for (let depth = 1; depth < 3 && cursor !== null && threadId &&
-        version === selectionVersionRef.current && activeThreadRef.current === threadId; depth++) {
-      const key = JSON.stringify([version, threadId, cursor]);
-      const chainCursor = cursor;
-      const promise = earlierChainRef.current.prepare(key,
-        signal => loadEarlierPage(threadId, chainCursor, version, signal, false));
-      const chainedPage = await promise.catch(() => null);
-      if (!chainedPage) break;
-      cursor = chainedPage.nextCursor;
-    }
-  }, [prepareEarlierHistory, loadEarlierPage]);
+    if (!thread || !cursor || loadingHistoryRef.current) return;
+    await earlierChainRef.current.warm(version, thread, cursor, travellingUp,
+      (at, signal, ahead) => loadEarlierPage(thread, at, version, signal, ahead))
+      .catch(() => { /* Foreground will retry at the same cursor. */ });
+  }, [loadEarlierPage]);
 
+  // The cursor advances before React publishes the prepended items. Another
+  // wheel event can arrive in that gap, still targeting the previous head.
+  // Admit the next page only once the rendered window has caught up.
+  const displayedHead = items[0];
   const loadEarlierHistory = useCallback(async (beforeCommit?: BeforeHistoryCommit) => {
+    if (itemsRef.current[0] !== displayedHead) return;
     const threadId = activeThreadRef.current;
     const cursor = olderHistoryCursorRef.current;
     const version = selectionVersionRef.current;
@@ -796,11 +769,11 @@ export function useRemote({
     loadingHistoryRef.current = true;
     setLoadingHistory(true);
     try {
-      const page = await prepareEarlierHistory();
-      if (!page) return;
+      const page = await earlierChainRef.current.read(version, threadId, cursor,
+        (at, signal, ahead) => loadEarlierPage(threadId, at, version, signal, ahead), 3);
       if (beforeCommit && !await beforeCommit()) return;
       if (threadId !== activeThreadRef.current || version !== selectionVersionRef.current ||
-          historyRevision !== historyRevisionRef.current) return;
+          cursor !== olderHistoryCursorRef.current || historyRevision !== historyRevisionRef.current) return;
       const olderItems = page.items.map((entry) => ({
         ...entry.item, turnId: entry.turnId,
         startedAtMs: entry.startedAtMs, completedAtMs: entry.completedAtMs
@@ -817,7 +790,7 @@ export function useRemote({
       setItems(window.items);
       olderHistoryCursorRef.current = window.older;
       newerHistoryCursorRef.current = window.newer;
-      earlierPageRef.current.clear();
+      earlierChainRef.current.commit(version, threadId, cursor);
       setHasMoreHistory(window.older !== null);
       setHasNewerHistory(window.newer !== null);
       if (window.newer !== null) { viewingHistoryRef.current = true; setViewingHistory(true); }
@@ -831,7 +804,7 @@ export function useRemote({
         setLoadingHistory(false);
       }
     }
-  }, [prepareEarlierHistory]);
+  }, [displayedHead, loadEarlierPage]);
 
   const loadLaterHistory = useCallback(async (beforeCommit?: BeforeHistoryCommit) => {
     const threadId = activeThreadRef.current;
@@ -853,6 +826,7 @@ export function useRemote({
         { older: olderHistoryCursorRef.current, newer: page.nextCursor });
       itemsRef.current = window.items;
       setItems(window.items);
+      if (olderHistoryCursorRef.current !== window.older) clearEarlierPages();
       olderHistoryCursorRef.current = window.older;
       newerHistoryCursorRef.current = window.newer;
       setHasMoreHistory(window.older !== null);
@@ -867,7 +841,7 @@ export function useRemote({
         setLoadingLaterHistory(false);
       }
     }
-  }, [fetchHistoryPage]);
+  }, [fetchHistoryPage, clearEarlierPages]);
 
   const setHistoryReading = useCallback((threadId: string, reading: boolean) => {
     if (activeThreadRef.current !== threadId) return;
@@ -886,6 +860,7 @@ export function useRemote({
       { older: olderHistoryCursorRef.current, newer: newerHistoryCursorRef.current }, HISTORY_WINDOW_LIMIT, !reading);
     if (!window.trimmed) return;
     historyRevisionRef.current += 1;
+    if (olderHistoryCursorRef.current !== window.older) clearEarlierPages();
     olderHistoryCursorRef.current = window.older;
     itemsRef.current = window.items;
     setItems(window.items);
@@ -898,7 +873,7 @@ export function useRemote({
     }
     const turns = new Set(window.items.map(item => item.turnId));
     setTurnTimings(current => Object.fromEntries(Object.entries(current).filter(([id]) => turns.has(id))));
-  }, [items]);
+  }, [clearEarlierPages, items]);
 
   const revealHistory = useCallback(async (turnId: string, itemId: string): Promise<boolean> => {
     const threadId = activeThreadRef.current;
@@ -1922,8 +1897,7 @@ export function useRemote({
       // clearing cannot abort a taken promise, the revision check can.
       const threadId = String(params.threadId ?? '');
       if (threadId) invalidateAfterCompaction(threadId, {
-        prefetch: earlierPageRef.current,
-        chain: earlierChainRef.current,
+        ...(threadId === activeThreadRef.current ? { chain: earlierChainRef.current } : {}),
         historyCache: historyCacheRef.current
       }, {
         advanceHistoryRevision: () => {

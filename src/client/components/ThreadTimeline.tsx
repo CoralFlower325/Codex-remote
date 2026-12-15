@@ -1,5 +1,5 @@
 import { ArrowDown, LoaderCircle, MessageSquareText, RotateCw } from 'lucide-react';
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { HistoryThreadContext } from '../history-details';
 import { itemKey } from '../remote-state';
 import type { ThreadItem } from '../types';
@@ -13,7 +13,7 @@ import { expandRangeByPixels, resolveSizeChangeAdjustment,
   shouldAdjustForSizeChange, virtualizeTimelineEnabled, type KeyAnchor } from '../timeline-virtual';
 import { createTimelineLayoutCache, estimateLayoutRowHeight, projectLayoutRows, turnIsCompleted,
   type TimelineLayoutCache, type TimelineLayoutContext } from '../timeline-layout';
-import { defaultRangeExtractor, useVirtualizer, type VirtualItem, type Virtualizer } from '@tanstack/react-virtual';
+import { defaultRangeExtractor, useVirtualizer, type Virtualizer } from '@tanstack/react-virtual';
 import { isReadableHistoryItem, prefetchAttemptKey } from '../history-prefetch';
 import { NativeTurnError } from './NativeTurnError';
 import { ResponseSection, MessageItem, TurnDuration } from './TurnResponse';
@@ -52,7 +52,7 @@ interface ThreadTimelineProps {
   onEditMessage?: ((item: UserMessage) => void) | undefined;
 }
 
-export function ThreadTimeline({
+export const ThreadTimeline = memo(function ThreadTimeline({
   threadId,
   items,
   loading,
@@ -219,8 +219,6 @@ export function ThreadTimeline({
   }, [layout.rows, emptyError, viewingHistory, activeTurnId, sections]);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
-  const hasMoreHistoryRef = useRef(hasMoreHistory);
-  hasMoreHistoryRef.current = hasMoreHistory;
   const virtualizerRef = useRef<Virtualizer<HTMLDivElement, HTMLDivElement> | null>(null);
   const estimateRowSize = (index: number): number => {
     const row = rowsRef.current[index];
@@ -237,42 +235,6 @@ export function ThreadTimeline({
   };
   const estimateRowSizeRef = useRef(estimateRowSize);
   estimateRowSizeRef.current = estimateRowSize;
-  // A row's measured size is only valid for the layout state that
-  // produced it: when a turn folds or unfolds (toggle, or its timing
-  // landing), the same section key renders a different height class, so
-  // a cached measurement from the other state must not feed the anchor
-  // geometry. Measurements are keyed by row key + layout signature.
-  const rowLayoutSigRef = useRef(new Map<string, string>());
-  useEffect(() => { rowLayoutSigRef.current.clear(); }, [threadId]);
-  const rowLayoutSignature = (row: TimelineRow): string => {
-    const turnId = row.section?.turnId;
-    if (!turnId) return 'x';
-    return `${expandedTurns.has(turnId) ? 'o' : 's'}${turnIsCompleted(turnId, layoutContext) ? 'd' : 'l'}`;
-  };
-  // Full row geometry rebuilt from the virtualizer's measured-size
-  // snapshot plus our own estimates for unmeasured rows — the same inputs
-  // the virtualizer itself uses, so starts agree with its layout.
-  const currentMeasurements = (): Array<{ key: string; start: number; size: number }> => {
-    const instance = virtualizerRef.current;
-    if (!instance) return [];
-    const measured = new Map(instance.takeSnapshot().map(item => [String(item.key), item.size]));
-    let start = hasMoreHistoryRef.current ? 52 : 0;
-    return rowsRef.current.map((row, index) => {
-      const signature = rowLayoutSignature(row);
-      let size: number;
-      if (rowLayoutSigRef.current.get(row.key) !== signature) {
-        // First sight of this row in this layout state: any cached
-        // measurement belongs to the other fold state — seed instead.
-        rowLayoutSigRef.current.set(row.key, signature);
-        size = estimateRowSize(index);
-      } else {
-        size = measured.get(row.key) ?? estimateRowSize(index);
-      }
-      const measurement = { key: row.key, start, size };
-      start += size;
-      return measurement;
-    });
-  };
   // Folding or unfolding a turn changes its rows' height class; refresh
   // the virtualizer's cached sizes for exactly those rows — measured
   // where the row is mounted, structurally estimated where it is not —
@@ -304,22 +266,22 @@ export function ThreadTimeline({
       }
     });
   }, [expandedTurns]);
-  const currentMeasurementsRef = useRef(currentMeasurements);
-  currentMeasurementsRef.current = currentMeasurements;
+  // The virtualizer invalidates all geometry when the key function changes.
+  // Scroll-only renders keep both callbacks stable and read just the overscan band.
+  const getRowKey = useCallback((index: number) => rows[index]?.key ?? index, [rows]);
+  const visibleRange = useCallback((range: Parameters<typeof defaultRangeExtractor>[0]) => {
+    const instance = virtualizerRef.current;
+    if (!instance || instance.measurementsCache.length !== range.count) return defaultRangeExtractor(range);
+    return expandRangeByPixels(instance.measurementsCache, range.startIndex, range.endIndex,
+      (instance.scrollRect?.height ?? 0) * 1.5);
+  }, []);
   const virtualizer = useVirtualizer<HTMLDivElement, HTMLDivElement>({
     count: rows.length,
     getScrollElement: () => streamRef.current,
     estimateSize: estimateRowSize,
-    getItemKey: index => rows[index]?.key ?? index,
+    getItemKey: getRowKey,
     overscan: 0,
-    rangeExtractor: range => {
-      const instance = virtualizerRef.current;
-      if (!instance) return defaultRangeExtractor(range);
-      // Pixel overscan: about 1.5 viewports of measured content per side,
-      // so a fast fling meets mounted rows instead of blank space.
-      return expandRangeByPixels(currentMeasurementsRef.current(), range.startIndex, range.endIndex,
-        (instance.scrollRect?.height ?? 0) * 1.5);
-    },
+    rangeExtractor: visibleRange,
     // Reserve the history sentinels' flow space (32px + 20px margin) so
     // total geometry matches the legacy layout; the spinners themselves
     // are rendered as overlays at both ends of the virtual list.
@@ -330,59 +292,14 @@ export function ThreadTimeline({
     // a restored offset so the scroll handler ignores its echo, exactly
     // like DOM-anchor restores. Without this, an adjustment's downward
     // echo reads as a downward gesture and reopens the later-page gate.
-    ...({
-      // Supported by virtual-core but omitted from the React wrapper's type.
-      // The measurement is kept by the library even when this returns
-      // false; only the write is dropped, so a suppression is a debt the
-      // keyed-anchor restore settles at the scroll idle point. When this
-      // predicate suppresses an adjustment the library default would
-      // have made, it flags the debt so the idle handler guarantees a
-      // settle runs even if nothing else changes afterwards.
-      shouldAdjustScrollPositionOnItemSizeChange: (item: VirtualItem, _delta: number,
-        instance: Virtualizer<HTMLDivElement, HTMLDivElement>) => {
-        const activity = scrollActivityRef.current!;
-        const libraryDefault = shouldAdjustForSizeChange({
-          hasKeyAnchor: false, touchIntent: false, scrollIdle: true,
-          firstMeasure: !instance.itemSizeCache.has(item.key),
-          itemStart: item.start, itemSize: item.size,
-          scrollOffset: instance.scrollOffset ?? 0, scrollDirection: instance.scrollDirection
-        });
-        // History commits keep the library's synchronous compensation
-        // until the settle completes at the next idle point (see
-        // historySettleRef); the freeze below is for streaming growth.
-        const allowed = shouldAdjustForSizeChange({
-          hasKeyAnchor: Boolean(keyAnchorRef.current),
-          // The freeze gates on directed touch only, deliberately not
-          // on the idle signal: scroll activity also fires for wheel
-          // paging and for programmatic restore echoes, and freezing
-          // compensation there starves history paging of the library's
-          // synchronous settle (the debt's idle restore then fights
-          // the reader's own scroll position). A touch fling's
-          // momentum window is already covered: directedTouch stays
-          // set from the first directed move until the 160ms quiet
-          // timer resets it, which is exactly the gesture-plus-inertia
-          // span the freeze exists for.
-          touchIntent: activity.hasTouchIntent, scrollIdle: true,
-          firstMeasure: !instance.itemSizeCache.has(item.key),
-          itemStart: item.start, itemSize: item.size,
-          scrollOffset: instance.scrollOffset ?? 0, scrollDirection: instance.scrollDirection
-        });
-        const resolved = resolveSizeChangeAdjustment({
-          historySettle: historySettleRef.current,
-          touchIntent: activity.hasTouchIntent,
-          libraryDefault,
-          readingAdjustment: allowed
-        });
-        if (libraryDefault && !resolved) sizeCompensationDeferredRef.current = true;
-        return resolved;
-      }
-    } as { shouldAdjustScrollPositionOnItemSizeChange:
-      (item: VirtualItem, delta: number, instance: Virtualizer<HTMLDivElement, HTMLDivElement>) => boolean }),
     scrollToFn: (offset, { adjustments, behavior }) => {
       const stream = streamRef.current;
       if (!stream) return;
       const target = offset + (adjustments ?? 0);
       const before = stream.scrollTop;
+      // An unreported jump to the edge invalidates the virtualizer's stale
+      // size adjustment too. Explicit index navigation has no adjustments.
+      if (adjustments && before <= 1 && offset > 1) return;
       stream.scrollTo({ top: target, behavior: behavior ?? 'auto' });
       // Register the offset the browser actually landed on, not the
       // requested target: a target past the scrollable maximum is clamped
@@ -401,6 +318,23 @@ export function ThreadTimeline({
     },
     enabled: virtualWanted
   });
+  // virtual-core consults this instance hook, not an option on useVirtualizer.
+  // While following the end, one layout pass owns the offset for the whole
+  // measurement batch instead of nudging scrollTop once per row.
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) => {
+    if (stickToBottomRef.current && !viewingHistory) return false;
+    const touchIntent = scrollActivityRef.current!.hasTouchIntent;
+    const libraryDefault = shouldAdjustForSizeChange({
+      hasKeyAnchor: false, touchIntent: false, scrollIdle: true,
+      firstMeasure: !instance.itemSizeCache.has(item.key),
+      itemStart: item.start, itemSize: item.size,
+      scrollOffset: instance.scrollOffset ?? 0, scrollDirection: instance.scrollDirection
+    });
+    const adjust = resolveSizeChangeAdjustment({ historySettle: historySettleRef.current,
+      touchIntent, libraryDefault, readingAdjustment: libraryDefault && !keyAnchorRef.current && !touchIntent });
+    if (libraryDefault && !adjust) sizeCompensationDeferredRef.current = true;
+    return adjust;
+  };
   virtualizerRef.current = virtualizer;
   const captureVirtualKeyAnchor = (stream: HTMLDivElement, below = false): KeyAnchor | null => {
     const instance = virtualizerRef.current;
@@ -413,6 +347,7 @@ export function ThreadTimeline({
     return { key: String(item.key), offsetWithin: scrollTop - item.start };
   };
   const virtualItems = virtualActive ? virtualizer.getVirtualItems() : [];
+  const virtualHeight = virtualActive ? virtualizer.getTotalSize() + virtualTailPx : 0;
   // The scroll container only exists after the first content commit, and
   // the virtualizer needs one passive pass to observe its rect. Engage
   // virtualization once a real viewport exists; until then (and in static
@@ -574,7 +509,7 @@ export function ThreadTimeline({
   const rememberReadingPosition = useCallback(() => {
     const stream = streamRef.current;
     const inner = innerRef.current;
-    readingAnchorRef.current = stream && inner && !stickToBottomRef.current
+    readingAnchorRef.current = !virtualActiveRef.current && stream && inner && !stickToBottomRef.current
       ? captureReadingAnchor(stream, inner) : null;
     // The block anchor locks the concrete block at the reader's eye line
     // so layout growth inside its own section — invisible to both the
@@ -635,7 +570,9 @@ export function ThreadTimeline({
     blockSettleVersionRef.current += 1;
     anchorSettleVersionRef.current += 1;
     historySettleRef.current = false;
+    const before = stream.scrollTop;
     stream.scrollTop = stream.scrollHeight;
+    if (stream.scrollTop !== before) restoredScrollTopRef.current = stream.scrollTop;
     previousScrollTopRef.current = stream.scrollTop;
     onHistoryReading?.(threadId, false);
   }, [onHistoryReading, threadId]);
@@ -665,6 +602,13 @@ export function ThreadTimeline({
       if (inner && (stickToBottomRef.current || !keyAnchorRef.current)) releaseReadingTail(inner);
       if (keyAnchorRef.current && !stickToBottomRef.current && !navigationAnchorRef.current) {
         const anchor = keyAnchorRef.current;
+        // A direct scroll (scrollbar, OS jump to top) can land between a
+        // programmatic write and its queued scroll event. A late settle must
+        // not restore the previous page before that event is delivered.
+        if (stream.scrollTop <= 1 && (restoredScrollTopRef.current ?? previousScrollTopRef.current) > 1) {
+          keyAnchorRef.current = null;
+          return;
+        }
         // A keyed history-prepend restore owns this layout change. Detach the
         // interaction block anchor so its later resize settle cannot subtract
         // the row compensation a second time or invalidate the kept row.
@@ -675,8 +619,10 @@ export function ThreadTimeline({
           if (virtualRestoreFrameRef.current || virtualRestoreAttemptsRef.current >= 6) return;
           virtualRestoreAttemptsRef.current += 1;
           virtualRestoreGuardUntilRef.current = performance.now() + 250;
+          const target = stream.scrollTop;
           virtualRestoreFrameRef.current = requestAnimationFrame(() => {
             virtualRestoreFrameRef.current = 0;
+            if (stream.scrollTop <= 1 && target > 1) return;
             restoreReadingPositionRef.current();
           });
         };
@@ -685,10 +631,16 @@ export function ThreadTimeline({
         } else {
           const row = inner?.querySelector<HTMLElement>(`.timeline-row[data-index="${anchorIndex}"]`);
           if (!row) {
-            // The retained row may be outside the mounted range after a
-            // prepend. Bring it back first, then settle its exact offset from
-            // the rendered wrapper instead of trusting stale virtual offsets.
-            virtualizerRef.current?.scrollToIndex(anchorIndex, { align: 'start' });
+            // Position by the captured in-row offset on the first write. A
+            // scrollToIndex command would continually realign to the row start,
+            // undoing the offset and even overriding a subsequent user scroll.
+            const measurement = virtualizerRef.current?.measurementsCache[anchorIndex];
+            if (measurement && measurement.key === anchor.key) {
+              const before = stream.scrollTop;
+              stream.scrollTop = measurement.start + anchor.offsetWithin;
+              restoredScrollTopRef.current = stream.scrollTop;
+              blockCompensatedRef.current += stream.scrollTop - before;
+            }
             retry();
             return;
           }
@@ -942,7 +894,7 @@ export function ThreadTimeline({
       followLatest();
       stickToBottomRef.current = true;
     }
-  }, [items, loading, viewingHistory, followLatest]);
+  }, [items, loading, viewingHistory, virtualHeight, followLatest]);
 
   useLayoutEffect(alignNavigationTarget, [items, turnTimings, alignNavigationTarget]);
 
@@ -984,6 +936,16 @@ export function ThreadTimeline({
     else scheduleAnchorRestore();
   }, [items, restoreReadingPosition, scheduleAnchorRestore]);
 
+  // A prepend mounts a new band of rows. Their first measurements arrive
+  // in multiple commits; settle each height change before its paint instead
+  // of waiting another idle window for ResizeObserver to repair the jump.
+  useLayoutEffect(() => {
+    const settling = historySettleRef.current || performance.now() < virtualRestoreGuardUntilRef.current;
+    if (virtualActive && settling && !scrollActivityRef.current!.hasTouchIntent) {
+      restoreReadingPosition();
+    }
+  }, [virtualActive, virtualHeight, restoreReadingPosition]);
+
   useLayoutEffect(() => {
     const boundary = earlierBoundaryRef.current;
     if (!boundary) return;
@@ -1012,7 +974,7 @@ export function ThreadTimeline({
       const stream = streamRef.current;
       if (!loading && !loadingHistory && stream && !navigationAnchorRef.current) {
         if (stream.scrollTop < stream.clientHeight * 2) prefetchEarlier();
-        if (wantsEarlierRef.current && atEarlierBoundary()) scrollActivityRef.current!.activity();
+        if (wantsEarlierRef.current && atEarlierBoundary()) scrollActivityRef.current!.requestIdleCheck();
       }
     });
     return () => window.cancelAnimationFrame(frame);
@@ -1087,6 +1049,8 @@ export function ThreadTimeline({
     anchorSettleVersionRef.current += 1;
     anchorSettlePendingRef.current = false;
     historySettleRef.current = false;
+    sizeCompensationDeferredRef.current = false;
+    keyAnchorRef.current = null;
   };
 
   return (
@@ -1105,13 +1069,15 @@ export function ThreadTimeline({
         navigationAnchorRef.current = null;
         wantsEarlierRef.current = event.deltaY < 0;
         if (event.deltaY > 0) forwardIntentRef.current = performance.now();
-        if (event.deltaY < 0) onHistoryReading?.(threadId, true);
+        if (event.deltaY < 0) { stickToBottomRef.current = false; onHistoryReading?.(threadId, true); }
         if (!wantsEarlierRef.current) continuationTopRef.current = null;
         if (event.deltaY < 0 && !loadingEarlierRef.current) earlierAttemptRef.current = null;
         // Direction is settled before later paging is reconsidered, so an
         // upward gesture can never trigger a newer page.
         loadLaterRef.current();
-        scrollActivityRef.current!.activity();
+        const stream = event.currentTarget;
+        if (event.deltaY < 0 && stream.scrollTop < stream.clientHeight * 2) prefetchEarlier();
+        scrollActivityRef.current!.wheel(event.deltaY, stream.scrollTop);
       }}
       onTouchStart={event => {
         cancelVirtualRestore();
@@ -1130,6 +1096,7 @@ export function ThreadTimeline({
           if (direction > 0) forwardIntentRef.current = performance.now();
           if (!wantsEarlierRef.current) continuationTopRef.current = null;
           if (wantsEarlierRef.current && !loadingEarlierRef.current) earlierAttemptRef.current = null;
+          if (direction < 0 && event.currentTarget.scrollTop < event.currentTarget.clientHeight * 2) prefetchEarlier();
         }
       }}
       onTouchEnd={() => { scrollActivityRef.current!.endTouch(); }}
@@ -1145,7 +1112,7 @@ export function ThreadTimeline({
           if (!wantsEarlierRef.current) continuationTopRef.current = null;
           if (wantsEarlierRef.current && !loadingEarlierRef.current) earlierAttemptRef.current = null;
           loadLaterRef.current();
-          scrollActivityRef.current!.activity();
+          scrollActivityRef.current!.wheel(wantsEarlierRef.current ? -1 : 1, event.currentTarget.scrollTop);
         }
       }}
       onLoadCapture={() => {
@@ -1199,7 +1166,7 @@ export function ThreadTimeline({
     >
       {virtualActive ? (
       <div className="message-stream-inner message-stream-inner--virtual" ref={innerRef}
-        style={{ height: virtualizer.getTotalSize() + virtualTailPx }}>
+        style={{ height: virtualHeight }}>
       {hasMoreHistory && (
         <div className="history-sentinel history-sentinel--virtual-top" data-history-sentinel aria-busy={loadingHistory}>
           {loadingHistory && <LoaderCircle size={15} className="spin" role="status" aria-label="正在加载更早记录" />}
@@ -1267,4 +1234,4 @@ export function ThreadTimeline({
     </div>
     </HistoryThreadContext.Provider>
   );
-}
+});

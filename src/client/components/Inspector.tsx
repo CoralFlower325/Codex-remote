@@ -170,7 +170,7 @@ export function Inspector({ open, thread, items, onClose, layout, view, connecti
             <button type="button" className="icon-button" onClick={onClose} aria-label="关闭检查器" title="关闭检查器"><X size={16} /></button>
           </div>
         </header>
-        <div hidden={sideChats.chats.some(chat => chat.id === tab) || previews.some(preview => preview.id === tab) ||
+        <div key={`panel:${tab}`} hidden={sideChats.chats.some(chat => chat.id === tab) || previews.some(preview => preview.id === tab) ||
           subagentChats.chats.some(chat => `agent-${chat.id}` === tab)} className="inspector-body"
           id="inspector-content" role="tabpanel" aria-labelledby={`inspector-tab-${tab}`}>
           {tab === 'launcher' ? <div className="inspector-launcher">

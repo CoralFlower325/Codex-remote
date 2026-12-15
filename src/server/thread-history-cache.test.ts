@@ -54,6 +54,25 @@ function makeBridge(dataset: { items: Entry[]; turns: Turn[] }, failures?: (meth
 const rpc = (counts: Map<string, number>) => [...counts.values()].reduce((a, b) => a + b, 0);
 
 describe('ThreadHistoryCache', () => {
+  it('coalesces concurrent reads and includes only contiguous, cached, bounded successors', async () => {
+    const bridge = makeBridge(buildThread(100));
+    const cache = new ThreadHistoryCache();
+    const read = (at: string) => cache.historyPage(bridge.request, 'thread', at, 100, true);
+    const [first, shared] = await Promise.all([read('i500'), read('i500')]);
+    expect(shared).toBe(first);
+    expect(bridge.counts.get('thread/items/list')).toBe(1);
+    const third = await read('i300');
+    expect(cache.successors('thread', 'i400', 100, 2)).toEqual([]);
+    const second = await read('i400');
+    await read('i200');
+    const before = rpc(bridge.counts);
+    expect(cache.successors('thread', 'i400', 100, 10)).toEqual([second, third]);
+    expect(cache.successors('thread', 'i400', 100, 1)).toEqual([second]);
+    expect(rpc(bridge.counts)).toBe(before);
+    cache.dropThread('thread');
+    expect(cache.successors('thread', 'i400', 100, 2)).toEqual([]);
+  });
+
   it('serves a repeated older page without new native reads', async () => {
     const dataset = buildThread(30);
     const bridge = makeBridge(dataset);

@@ -27,20 +27,23 @@ export class HistoryPrefetch {
   }
 }
 
-/**
- * Successor pages prepared while upward travel lasts, keyed like the
- * immediate speculative page. Commits take a page out of the chain instead
- * of consuming it speculatively; clearing aborts every in-flight fill so a
- * stale chain can never be served after its history was rewritten.
- */
+export type EarlierResponse = ThreadHistoryPage & { successors?: ThreadHistoryPage[] };
+type PageLoader = (cursor: string, signal: AbortSignal, lookahead: number) => Promise<EarlierResponse>;
+const pageKey = (selection: number, thread: string, cursor: string) => JSON.stringify([selection, thread, cursor]);
+
+/** A single queue owns speculative, pending and foreground reads until commit. */
 export class EarlierPageChain {
   private entries = new Map<string, { controller: AbortController; promise: Promise<ThreadHistoryPage> }>();
+  private generation = 0;
 
   prepare(key: string, load: (signal: AbortSignal) => Promise<ThreadHistoryPage>): Promise<ThreadHistoryPage> {
     const existing = this.entries.get(key);
     if (existing) return existing.promise;
     const controller = new AbortController();
-    const entry = { controller, promise: load(controller.signal) };
+    const entry = { controller, promise: load(controller.signal).then(page => {
+      controller.signal.throwIfAborted();
+      return page;
+    }) };
     this.entries.set(key, entry);
     entry.promise.catch(() => {
       if (this.entries.get(key) === entry) this.entries.delete(key);
@@ -48,7 +51,42 @@ export class EarlierPageChain {
     return entry.promise;
   }
 
-  /** Remove and return the prepared page for `key`, if one is held. */
+  read(selection: number, thread: string, cursor: string, load: PageLoader, depth = 1) {
+    const key = pageKey(selection, thread, cursor);
+    return this.prepare(key, async signal => {
+      const { successors, ...first } = await load(cursor, signal, depth - 1);
+      signal.throwIfAborted();
+      if (first.nextCursor === cursor) throw new Error('未能继续读取更早的记录，请重新上滑重试。');
+      let next = first.nextCursor;
+      const seen = new Set([cursor]);
+      for (const page of successors?.slice(0, depth - 1) ?? []) {
+        if (!next || seen.has(next) || this.entries.size >= 3 || page.continuationError ||
+            page.nextCursor === next || (page.nextCursor && seen.has(page.nextCursor))) break;
+        seen.add(next);
+        this.prepare(pageKey(selection, thread, next), async () => page);
+        next = page.nextCursor;
+      }
+      return first;
+    });
+  }
+
+  async warm(selection: number, thread: string, start: string, up: boolean, load: PageLoader) {
+    const epoch = this.generation;
+    const seen = new Set<string>();
+    let cursor: string | null = start;
+    for (let remaining = up ? 3 : 1; remaining && cursor && epoch === this.generation; remaining--) {
+      if (seen.has(cursor)) return;
+      seen.add(cursor);
+      if (this.entries.size >= 3 && !this.entries.has(pageKey(selection, thread, cursor))) return;
+      const page: ThreadHistoryPage = await this.read(selection, thread, cursor, load, remaining);
+      cursor = page.nextCursor;
+    }
+  }
+
+  commit(selection: number, thread: string, cursor: string) {
+    this.take(pageKey(selection, thread, cursor));
+  }
+
   take(key: string): Promise<ThreadHistoryPage> | null {
     const entry = this.entries.get(key);
     if (!entry) return null;
@@ -57,6 +95,7 @@ export class EarlierPageChain {
   }
 
   clear(): void {
+    this.generation++;
     for (const entry of this.entries.values()) entry.controller.abort();
     this.entries.clear();
   }
@@ -85,12 +124,12 @@ export interface CompactionInvalidationEffects {
  * keyed by cursors that compaction replaced.
  */
 export function invalidateAfterCompaction(threadId: string, prepared: {
-  prefetch: HistoryPrefetch;
-  chain: EarlierPageChain;
+  prefetch?: HistoryPrefetch;
+  chain?: EarlierPageChain;
   historyCache: Map<string, ThreadHistoryPage>;
 }, effects: CompactionInvalidationEffects = {}): void {
-  prepared.prefetch.clear();
-  prepared.chain.clear();
+  prepared.prefetch?.clear();
+  prepared.chain?.clear();
   prepared.historyCache.delete(threadId);
   effects.advanceHistoryRevision?.();
   effects.removeDeviceSnapshot?.(threadId);
@@ -122,7 +161,10 @@ export async function prepareHistoryPage(
   const turns = [...page.turns];
   const known = new Set([...Object.keys(knownTurns), ...turns.map(turn => turn.id)]);
   const missing = new Set(page.items.map(entry => entry.turnId).filter(id => !known.has(id)));
+  const visited = new Set<string>();
   while (missing.size && turnsCursor !== null) {
+    if (visited.has(turnsCursor) || visited.size >= 50) break;
+    visited.add(turnsCursor);
     const result = await readTurns(turnsCursor);
     signal.throwIfAborted();
     turns.push(...result.data);

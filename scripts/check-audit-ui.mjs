@@ -210,6 +210,11 @@ try {
       await dialog.getByRole('button', { name: '\u5173\u95ed\u81ea\u52a8\u4efb\u52a1', exact: true }).click();
       await page.goto(`${origin}/?thread=history`);
       await page.locator('.message-stream').getByText('History answer 1199', { exact: true }).waitFor();
+      await page.waitForFunction(() => {
+        const stream = document.querySelector('.message-stream');
+        return stream && !document.querySelector('.jump-to-latest') &&
+          Math.abs(stream.scrollHeight - stream.scrollTop - stream.clientHeight) < 2;
+      }, undefined, { timeout: 4500 });
       const historyReadsBeforePaging = historyReads;
       let maximumUsers = 0, worstAnchorDrift = 0;
       for (let pageIndex = 0; pageIndex < 12; pageIndex++) {
@@ -229,8 +234,24 @@ try {
         const previous = await page.locator('[data-user-key]').first().evaluate(node => ({
           key: node.dataset.userKey, top: node.getBoundingClientRect().top
         }));
-        await page.mouse.wheel(0, -180);
-        await page.waitForFunction(key => document.querySelector('[data-user-key]')?.getAttribute('data-user-key') !== key, previous.key);
+        const expectedTurn = 1180 - pageIndex * 50;
+        assert.equal(previous.key, JSON.stringify([`turn-${expectedTurn}`, `user-${expectedTurn}`]),
+          `${viewport.name}: skipped a readable page during upward travel`);
+        if (pageIndex === 0) {
+          // A trackpad keeps sending deltas even at the physical scroll limit.
+          // Releasing the gesture must not be a prerequisite for seeing history.
+          await stream.evaluate(async (node, key) => {
+            const start = performance.now();
+            while (node.querySelector('[data-user-key]')?.getAttribute('data-user-key') === key) {
+              if (performance.now() - start > 4000) throw new Error('Continuous wheel input starved earlier history');
+              node.dispatchEvent(new WheelEvent('wheel', { deltaY: -180, bubbles: true }));
+              await new Promise(resolve => setTimeout(resolve, 40));
+            }
+          }, previous.key);
+        } else {
+          await page.mouse.wheel(0, -180);
+          await page.waitForFunction(key => document.querySelector('[data-user-key]')?.getAttribute('data-user-key') !== key, previous.key);
+        }
         let anchorMounted = true;
         try {
           await page.waitForFunction(key => [...document.querySelectorAll('[data-user-key]')]

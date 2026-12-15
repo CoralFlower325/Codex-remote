@@ -84,6 +84,9 @@ export function ThreadScreen({
     Boolean(conversation.activeTurnId) || cwdChanging;
   const editable = !editDisabled && !conversation.viewingHistory
     ? editableInterruptedMessage(conversation.items, conversation.turnTimings, conversation.activeTurnId) : null;
+  const retrySnapshot = useCallback(() => {
+    void actions.openThread(thread.id, { force: true }).catch(onError);
+  }, [actions.openThread, thread.id, onError]);
   const forkReply = useCallback((turnId: string) => actions.forkThread(thread.id, turnId), [actions.forkThread, thread.id]);
   return (
     <div className="thread-screen">
@@ -93,7 +96,7 @@ export function ThreadScreen({
         items={conversation.items}
         loading={conversation.loadingThread}
         snapshotState={conversation.historySnapshot}
-        onRetrySnapshot={() => { void actions.openThread(thread.id, { force: true }).catch(onError); }}
+        onRetrySnapshot={retrySnapshot}
         activeTurnId={conversation.activeTurnId}
         threadIdle={thread.status.type === 'idle'}
         turnTimings={conversation.turnTimings}
