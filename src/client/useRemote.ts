@@ -754,7 +754,12 @@ export function useRemote({
       .catch(() => { /* Foreground will retry at the same cursor. */ });
   }, [loadEarlierPage]);
 
+  // The cursor advances before React publishes the prepended items. Another
+  // wheel event can arrive in that gap, still targeting the previous head.
+  // Admit the next page only once the rendered window has caught up.
+  const displayedHead = items[0];
   const loadEarlierHistory = useCallback(async (beforeCommit?: BeforeHistoryCommit) => {
+    if (itemsRef.current[0] !== displayedHead) return;
     const threadId = activeThreadRef.current;
     const cursor = olderHistoryCursorRef.current;
     const version = selectionVersionRef.current;
@@ -799,7 +804,7 @@ export function useRemote({
         setLoadingHistory(false);
       }
     }
-  }, [loadEarlierPage]);
+  }, [displayedHead, loadEarlierPage]);
 
   const loadLaterHistory = useCallback(async (beforeCommit?: BeforeHistoryCommit) => {
     const threadId = activeThreadRef.current;

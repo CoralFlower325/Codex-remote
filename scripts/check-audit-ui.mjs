@@ -234,6 +234,9 @@ try {
         const previous = await page.locator('[data-user-key]').first().evaluate(node => ({
           key: node.dataset.userKey, top: node.getBoundingClientRect().top
         }));
+        const expectedTurn = 1180 - pageIndex * 50;
+        assert.equal(previous.key, JSON.stringify([`turn-${expectedTurn}`, `user-${expectedTurn}`]),
+          `${viewport.name}: skipped a readable page during upward travel`);
         if (pageIndex === 0) {
           // A trackpad keeps sending deltas even at the physical scroll limit.
           // Releasing the gesture must not be a prerequisite for seeing history.
