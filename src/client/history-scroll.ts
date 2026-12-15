@@ -65,6 +65,19 @@ export class HistoryScroll {
     this.activity();
   }
 
+  // A wheel can keep firing at the clamped edge long after actual movement
+  // stopped. Never extend the quiet period for a delta the browser cannot apply.
+  wheel(deltaY: number, scrollTop: number): void {
+    if (deltaY < 0 && scrollTop <= 0) this.requestIdleCheck();
+    else if (deltaY !== 0) this.activity();
+  }
+
+  requestIdleCheck(): void {
+    if (this.touching || this.timer !== null) return;
+    if (this.idle) this.onIdle();
+    else this.activity();
+  }
+
   activity(): void {
     this.idle = false;
     if (this.timer !== null) clearTimeout(this.timer);

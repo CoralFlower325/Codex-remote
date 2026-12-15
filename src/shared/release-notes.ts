@@ -2,6 +2,11 @@ export interface ReleaseNote { version: string; changes: string[] }
 
 // Public release metadata only; never include host paths or conversation data.
 export const releaseNotes: ReleaseNote[] = [
+  { version: '0.3.5', changes: [
+    '持续上翻时更早显示旧消息，合并重复读取，修复切换会话后停在最新消息上方的问题。',
+    '切换页面、会话和菜单时加入短过渡，减少长会话滚动时的重复渲染。支持系统的减少动态效果设置。',
+    '本机管理器 0.3.4 无变更。'
+  ] },
   { version: '0.3.4', changes: [
     'Remote 适配新版 Codex Desktop 的原生会话接口，连接时验证会话列表并在空闲时复检，修复显示已连接却无法加载会话的问题。',
     '管理器 0.3.4 加快 Windows 受管服务启停，分别检查主备公网入口，增加一键修复、可选自动修复和备用入口切换。管理器需单独安装。'

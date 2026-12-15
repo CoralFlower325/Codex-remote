@@ -266,9 +266,9 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
     return () => window.removeEventListener('keydown', handleShortcut);
   }, [layout, remote.showArchived, remote.closeThread, remote.toggleArchived]);
 
-  const showError = (error: unknown) => {
+  const showError = useCallback((error: unknown) => {
     remote.setLastError(error instanceof Error ? error.message : String(error));
-  };
+  }, [remote.setLastError]);
 
   function beginNewTask(projectId?: string) {
     navigate({ threadId: null, archived: false });

@@ -98,7 +98,6 @@ export function Composer({
   const [slashIndex, setSlashIndex] = useState(0);
   const [menu, setMenu] = useState<'settings' | 'models' | 'permissions' | 'projects' | 'add' | null>(null);
   const [renderedMenu, setRenderedMenu] = useState<typeof menu>(null);
-  const [popoverPhase, setPopoverPhase] = useState<'enter' | 'idle' | 'exit'>('enter');
   const [popoverStyle, setPopoverStyle] = useState<CSSProperties>({});
   const draftRef = useRef(draft);
   const inserted = useRef<number | null>(null);
@@ -131,7 +130,8 @@ export function Composer({
     : desktopModelDefaultsLoading ? '读取中' : '跟随桌面');
   const compactModel = controlModelLabel ?? (inheritsDesktop ? '桌面继承' : displayModel);
   const compactEffort = displayEffort.replace(/^跟随桌面 · /, inheritsDesktop ? '桌面 · ' : '');
-  const activeMenu = renderedMenu ?? menu;
+  const activeMenu = menu ?? renderedMenu;
+  const popoverPhase = menu ? 'enter' : 'exit';
   const menuLabel = activeMenu === 'add' ? '添加'
     : activeMenu === 'permissions' ? '访问权限'
       : activeMenu === 'models' ? '模型'
@@ -145,21 +145,17 @@ export function Composer({
   }), [slashQuery?.name, slashQuery?.argument, skills, hasSavedThread, activeTurnId, skillsOnly]);
   const slashId = `slash-${controlId}`;
 
+  // Keep only the outgoing surface alive for its exit; the active menu
+  // always wins immediately, including rapid reopen and submenu changes.
   useEffect(() => {
-    if (menu) {
+    if (menu || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
       setRenderedMenu(menu);
-      setPopoverPhase('enter');
-      const timer = window.setTimeout(() => setPopoverPhase('idle'), 180);
-      return () => window.clearTimeout(timer);
+      return;
     }
     if (!renderedMenu) return;
-    setPopoverPhase('exit');
-    const timer = window.setTimeout(() => {
-      setRenderedMenu(null);
-      setPopoverPhase('enter');
-    }, 150);
+    const timer = window.setTimeout(() => setRenderedMenu(null), 140);
     return () => window.clearTimeout(timer);
-  }, [menu]);
+  }, [menu, renderedMenu]);
 
   const updateDraft = (text: string) => {
     draftRef.current = text;
@@ -535,7 +531,7 @@ export function Composer({
         <>
           <button type="button" className={`composer-menu-dismiss${layout === 'mobile' ? ' composer-popover-backdrop' : ''}${popoverPhase === 'exit' ? ' is-exiting' : ''}`}
             aria-label="关闭菜单" onClick={closeMenu} tabIndex={-1} />
-          <div ref={popoverRef}
+          <div key={activeMenu} ref={popoverRef} inert={!menu}
             className={`composer-popover${layout === 'mobile' ? ' composer-popover--mobile' : ''}${activeMenu === 'add' ? ' composer-popover--add' : ''} composer-popover--${popoverPhase}`}
             style={popoverStyle} role="menu"
             aria-label={menuLabel}

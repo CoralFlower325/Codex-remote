@@ -1,0 +1,60 @@
+/* Animate surface entry once. Never animate individual virtual rows or change
+   the coordinate system of the scroll anchor or a fixed popover. */
+:root {
+  --ease-arrive: cubic-bezier(.18, .8, .22, 1);
+}
+
+@keyframes view-arrive { from { opacity: .35; } }
+@keyframes panel-arrive { from { opacity: .3; translate: 0 6px; } }
+@keyframes ui-popover-in {
+  from { opacity: 0; transform: translateY(var(--menu-offset, -6px)) scale(.965); }
+}
+@keyframes ui-dialog-in { from { opacity: 0; transform: translateY(8px) scale(.985); } }
+@keyframes ui-drawer-in { from { opacity: .6; transform: translateX(18px); } }
+@keyframes ui-backdrop-in { from { opacity: 0; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .thread-screen > .timeline-shell,
+  .thread-screen > .message-stream--empty,
+  .home-composer-dock,
+  .inspector > [role="tabpanel"]:not([hidden]),
+  .automations-body,
+  .automations-editor {
+    animation: view-arrive 170ms var(--ease-arrive);
+  }
+
+  .home-hero,
+  .jump-to-latest,
+  .composer-add-submenu {
+    animation: panel-arrive 190ms var(--ease-arrive);
+  }
+
+  .message-stream--loading { animation: ui-backdrop-in 140ms ease-out 90ms backwards; }
+  .history-sentinel > .spin { animation: spin .9s linear infinite, ui-backdrop-in 100ms ease-out 100ms backwards; }
+
+  .task-menu, .account-menu, .summary-menu, .queue-menu, .slash-menu {
+    animation: ui-popover-in 175ms var(--ease-arrive);
+    transform-origin: top right;
+  }
+  .account-menu, .slash-menu { --menu-offset: 6px; transform-origin: bottom left; }
+  .slash-menu--mobile { transform-origin: bottom center; }
+  dialog[open] { animation: ui-dialog-in 180ms var(--ease-arrive); }
+  dialog[open]::backdrop, .mobile-backdrop, .composer-popover-backdrop:not(.is-exiting) {
+    animation: ui-backdrop-in 150ms ease-out;
+  }
+}
+
+.thread-row, .project-toggle, .new-chat-row, .inspector-tab > button,
+:is(.task-menu, .account-menu, .summary-menu, .queue-menu, .composer-popover, .slash-menu) button {
+  transition: background-color 110ms ease-out, color 110ms ease-out;
+}
+
+:is(.thread-row, .project-toggle, .new-chat-row, .icon-button, .model-option, .composer-add-option):enabled:active {
+  background-color: var(--surface-active);
+  transition-duration: 40ms;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .icon-button > svg, .composer-add-option > svg { transition: scale 150ms var(--ease-arrive); }
+  :is(.icon-button, .composer-add-option):enabled:active > svg { scale: .87; transition-duration: 60ms; }
+}

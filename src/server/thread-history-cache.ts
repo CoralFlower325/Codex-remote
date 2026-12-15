@@ -9,6 +9,8 @@ type ConversationResult = Awaited<ReturnType<typeof readConversationHistoryPage>
 type AnyHistoryResult = HistoryResult | ConversationResult;
 type TimingsResult = Awaited<ReturnType<typeof readThreadTimings>>;
 
+const historyKey = (thread: string, cursor: string, limit: number, conversation: boolean) =>
+  `h:${JSON.stringify([thread, cursor, limit, conversation ? 1 : 0])}`;
 const MAX_ENTRIES = 600;
 const MAX_BYTES = 48 * 1024 * 1024;
 const MAX_THREADS = 16;
@@ -81,6 +83,7 @@ function turnTimingBytes(turn: TurnTiming): number {
  * the oldest pages, and stops at the budget instead of passing it.
  */
 export class ThreadHistoryCache {
+  private fills = new Map<string, { threadId: string; promise: Promise<AnyHistoryResult> }>();
   private entries = new Map<string, Entry>();
   private threadAccess = new Map<string, number>();
   private prewarms = new Map<string, PrewarmState>();
@@ -157,18 +160,50 @@ export class ThreadHistoryCache {
     limit: number,
     conversation: boolean
   ): Promise<AnyHistoryResult> {
-    const key = `h:${JSON.stringify([threadId, cursor, limit, conversation ? 1 : 0])}`;
+    const key = historyKey(threadId, cursor, limit, conversation);
     const cached = this.read(key);
     if (cached) return cached as AnyHistoryResult;
+    const shared = this.fills.get(key);
+    if (shared) return shared.promise;
+    const promise = this.fillHistory(key, request, threadId, cursor, limit, conversation);
+    this.fills.set(key, { threadId, promise });
+    try { return await promise; }
+    finally { if (this.fills.get(key)?.promise === promise) this.fills.delete(key); }
+  }
+
+  /** Cache hits only. Do not make the reader wait for another native request. */
+  successors(threadId: string, cursor: string | null, limit: number, count: number): AnyHistoryResult[] {
+    const result: AnyHistoryResult[] = [];
+    let budget = 192 * 1024;
+    const seen = new Set<string>();
+    while (cursor && !seen.has(cursor) && result.length < Math.min(2, count)) {
+      seen.add(cursor);
+      const key = historyKey(threadId, cursor, limit, true);
+      const entry = this.entries.get(key);
+      if (!entry || entry.bytes > budget) break;
+      const page = this.read(key) as AnyHistoryResult | null;
+      if (!page || (page.nextCursor && seen.has(page.nextCursor))) break;
+      const covered = new Set(page.turns.map(turn => turn.id));
+      if (!page.items.every(item => covered.has(item.turnId))) break;
+      result.push(page);
+      budget -= entry.bytes;
+      cursor = page.nextCursor;
+    }
+    return result;
+  }
+
+  private async fillHistory(key: string, request: Request, threadId: string, cursor: string,
+    limit: number, conversation: boolean): Promise<AnyHistoryResult> {
     const stamp = this.stampOf(threadId);
     // Advance the timings frontier alongside the fill so coverage rarely
     // adds serial time of its own; coverTurns tops up only if still short.
-    const advancing = this.advanceCoverage(request, threadId, 1);
+    const advancing = this.advanceCoverage(request, threadId, 1).catch(() => undefined);
     const page = conversation
       ? await readConversationHistoryPage(request, threadId, cursor, limit)
       : await readThreadHistoryPage(request, threadId, cursor, limit);
     // Coverage is an optimization: its failure must not fail a good page.
-    await advancing.catch(() => undefined);
+    await advancing;
+    if (this.stamps.get(threadId) !== stamp) return page;
     const covered = await this.coverTurns(request, threadId, page);
     // A history-rewriting event may have landed mid-fill: the caller keeps
     // its page (its own revision guards apply), but it must not be cached.
@@ -389,7 +424,10 @@ export class ThreadHistoryCache {
     const current = () => this.prewarms.get(threadId) === state && state.generation === generation;
     let cursor: string | null = startCursor;
     let items = 0;
+    const visited = new Set<string>();
     while (cursor !== null && items < PREWARM_ITEM_CAP) {
+      if (visited.has(cursor) || visited.size >= MAX_ENTRIES) return;
+      visited.add(cursor);
       if (!current()) return;
       await this.waitForForegroundQuiet(current);
       if (!current()) return;
@@ -461,6 +499,7 @@ export class ThreadHistoryCache {
   }
 
   dropThread(threadId: string): void {
+    for (const [key, fill] of this.fills) if (fill.threadId === threadId) this.fills.delete(key);
     for (const [key, entry] of this.entries) {
       if (entry.threadId === threadId) this.entries.delete(key);
     }
@@ -500,6 +539,7 @@ export class ThreadHistoryCache {
   }
 
   clear(): void {
+    this.fills.clear();
     this.entries.clear();
     this.threadAccess.clear();
     this.coverages.clear();

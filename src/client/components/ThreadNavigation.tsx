@@ -21,6 +21,15 @@ interface Props {
 export const ThreadNavigation = memo(function ThreadNavigation({ turns, streamRef, innerRef, busy, error, onNavigate }: Props) {
   const entries = useMemo(() => turns.flatMap(turn => turn.messages.map(message =>
     ({ ...message, turnId: turn.id, key: itemKey({ id: message.itemId, turnId: turn.id }) }))), [turns]);
+  const { byKey, byTurn } = useMemo(() => {
+    const byKey = new Map<string, number>();
+    const byTurn = new Map<string, string>();
+    entries.forEach((entry, index) => {
+      byKey.set(entry.key, index);
+      byTurn.set(entry.turnId, entry.key);
+    });
+    return { byKey, byTurn };
+  }, [entries]);
   const [current, setCurrent] = useState('');
   const [hovered, setHovered] = useState<number | null>(null);
   const [preview, setPreview] = useState<{ index: number; x: number; y: number } | null>(null);
@@ -30,6 +39,7 @@ export const ThreadNavigation = memo(function ThreadNavigation({ turns, streamRe
   const mobileRef = useRef<HTMLDialogElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const buttonsRef = useRef<Array<HTMLButtonElement | null>>([]);
+  const activeButtonRef = useRef<HTMLButtonElement | null>(null);
   const previewId = useId();
 
   useEffect(() => {
@@ -51,8 +61,8 @@ export const ThreadNavigation = memo(function ThreadNavigation({ turns, streamRe
       // A bounded page may start inside an assistant response.
       const first = inner.querySelector<HTMLElement>('[data-turn-id]');
       if (first && (!anchors.length || anchors[0]!.top > first.getBoundingClientRect().top - origin)) {
-        const entry = [...entries].reverse().find(entry => entry.turnId === first.dataset.turnId);
-        if (entry) anchors.unshift({ key: entry.key, top: first.getBoundingClientRect().top - origin });
+        const entry = byTurn.get(first.dataset.turnId!);
+        if (entry) anchors.unshift({ key: entry, top: first.getBoundingClientRect().top - origin });
       }
       update();
     };
@@ -83,17 +93,29 @@ export const ThreadNavigation = memo(function ThreadNavigation({ turns, streamRe
     stream.addEventListener('scroll', schedule, { passive: true });
     schedule();
     return () => { cancelAnimationFrame(frame); observer.disconnect(); mutations.disconnect(); stream.removeEventListener('scroll', schedule); };
-  }, [entries, innerRef, streamRef]);
+  }, [byTurn, innerRef, streamRef]);
 
   useEffect(() => {
-    const active = buttonsRef.current.find(button => button?.dataset.key === current);
+    const active = buttonsRef.current[byKey.get(current) ?? 0];
     const rail = railRef.current;
     if (!active || !rail) return;
+    const previous = activeButtonRef.current;
+    activeButtonRef.current = active;
+    if (previous && previous !== active) {
+      previous.tabIndex = -1;
+      previous.classList.remove('is-current');
+      previous.removeAttribute('aria-current');
+    }
+    const first = buttonsRef.current[0];
+    if (first && first !== active) first.tabIndex = -1;
+    active.tabIndex = 0;
+    active.classList.add('is-current');
+    active.setAttribute('aria-current', 'location');
     if (rail.matches(':hover') || rail.contains(document.activeElement)) return;
     if (active.offsetTop < rail.scrollTop || active.offsetTop + active.offsetHeight > rail.scrollTop + rail.clientHeight) {
       rail.scrollTop = active.offsetTop - rail.clientHeight / 2;
     }
-  }, [current]);
+  }, [current, byKey]);
 
   useEffect(() => {
     if (!mobileOpen) { mobileRef.current?.close(); return; }
@@ -120,30 +142,32 @@ export const ThreadNavigation = memo(function ThreadNavigation({ turns, streamRe
     setMobileOpen(false);
     onNavigate(entry);
   };
+  // Current location changes on every few scroll frames. Keep the rail mounted;
+  // only its previous and next active controls need to change.
+  const marks = useMemo(() => entries.map((entry, index) => <button type="button" key={entry.key}
+    ref={node => { buttonsRef.current[index] = node; }} data-key={entry.key}
+    className="thread-navigation-mark"
+    style={{ '--mark-width': hovered === null ? undefined : `${Math.max(8, 32 - Math.abs(index - hovered) * 7)}px` } as React.CSSProperties}
+    aria-label={`第 ${index + 1} 轮：${entry.prompt.slice(0, 80)}`}
+    tabIndex={index === 0 ? 0 : -1}
+    aria-describedby={preview?.index === index ? previewId : undefined}
+    onMouseEnter={event => showPreview(index, event.currentTarget)}
+    onFocus={event => showPreview(index, event.currentTarget)}
+    onBlur={() => { setHovered(null); setPreview(null); }}
+    onClick={() => navigate(index)}
+    onKeyDown={event => {
+      if (event.key === 'Escape') { setHovered(null); setPreview(null); return; }
+      const next = event.key === 'ArrowDown' ? index + 1 : event.key === 'ArrowUp' ? index - 1
+        : event.key === 'Home' ? 0 : event.key === 'End' ? entries.length - 1 : null;
+      if (next !== null) { event.preventDefault(); buttonsRef.current[Math.max(0, Math.min(entries.length - 1, next))]?.focus(); }
+    }}><span /></button>), [entries, hovered, preview?.index, previewId, onNavigate]);
   if (!entries.length) return null;
   const previewEntry = preview ? entries[preview.index] : null;
   return <>
     <nav className="thread-navigation" aria-label="对话回合" aria-busy={busy}>
       <div className="thread-navigation-rail" ref={railRef} onMouseLeave={() => { setHovered(null); setPreview(null); }}
         onScroll={() => setPreview(null)}>
-        {entries.map((entry, index) => <button type="button" key={entry.key}
-          ref={node => { buttonsRef.current[index] = node; }} data-key={entry.key}
-          className={`thread-navigation-mark${entry.key === current ? ' is-current' : ''}`}
-          style={{ '--mark-width': hovered === null ? undefined : `${Math.max(8, 32 - Math.abs(index - hovered) * 7)}px` } as React.CSSProperties}
-          aria-label={`第 ${index + 1} 轮：${entry.prompt.slice(0, 80)}`}
-          aria-current={entry.key === current ? 'location' : undefined}
-          tabIndex={entry.key === current || !current && index === 0 ? 0 : -1}
-          aria-describedby={preview?.index === index ? previewId : undefined}
-          onMouseEnter={event => showPreview(index, event.currentTarget)}
-          onFocus={event => showPreview(index, event.currentTarget)}
-          onBlur={() => { setHovered(null); setPreview(null); }}
-          onClick={() => navigate(index)}
-          onKeyDown={event => {
-            if (event.key === 'Escape') { setHovered(null); setPreview(null); return; }
-            const next = event.key === 'ArrowDown' ? index + 1 : event.key === 'ArrowUp' ? index - 1
-              : event.key === 'Home' ? 0 : event.key === 'End' ? entries.length - 1 : null;
-            if (next !== null) { event.preventDefault(); buttonsRef.current[Math.max(0, Math.min(entries.length - 1, next))]?.focus(); }
-          }}><span /></button>)}
+        {marks}
       </div>
       {busy && <LoaderCircle className="spin navigation-loading" size={13} aria-label="正在定位" />}
     </nav>
@@ -169,7 +193,7 @@ export const ThreadNavigation = memo(function ThreadNavigation({ turns, streamRe
         <button type="button" className="icon-button navigation-dialog-close" aria-label="关闭" onClick={() => setMobileOpen(false)}><X size={18} /></button>
       </div>
       {error && <p className="navigation-error" role="status">部分回合未能加载，请重新打开会话。</p>}
-      <div className="navigation-dialog-list">{entries.map((entry, index) =>
+      <div className="navigation-dialog-list">{mobileOpen && entries.map((entry, index) =>
         <button type="button" key={entry.key} aria-current={entry.key === current ? 'location' : undefined}
           onClick={() => navigate(index)}>
           <span className="navigation-index">{index + 1}</span>

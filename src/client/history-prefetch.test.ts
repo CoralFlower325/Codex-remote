@@ -87,6 +87,31 @@ describe('silent history preparation', () => {
 });
 
 describe('prepared earlier chain and compaction invalidation', () => {
+  it('shares a bundled chain across prefetch, cancelled insertion and continued upward travel', async () => {
+    const chain = new EarlierPageChain();
+    const load = vi.fn(async () => ({ ...page, nextCursor: 'b', successors: [
+      { ...page, nextCursor: 'c' }, { ...page, nextCursor: null }
+    ] }));
+    await chain.warm(1, 'thread', 'a', true, load);
+    const result = await chain.read(1, 'thread', 'a', load);
+    expect(result).not.toHaveProperty('successors');
+    expect(await chain.read(1, 'thread', 'a', load)).toBe(result);
+    chain.commit(1, 'thread', 'a');
+    await chain.warm(1, 'thread', 'b', true, load);
+    expect((await chain.read(1, 'thread', 'b', load)).nextCursor).toBe('c');
+    expect((await chain.read(1, 'thread', 'c', load)).nextCursor).toBeNull();
+    expect(load).toHaveBeenCalledExactlyOnceWith('a', expect.any(AbortSignal), 2);
+  });
+
+  it('discards late replies after switching and retries a non-advancing cursor', async () => {
+    const chain = new EarlierPageChain();
+    const pending = chain.warm(1, 'old', 'a', true, async () => page);
+    chain.clear();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(chain.read(2, 'new', 'a', async () => ({ ...page, nextCursor: 'a' }))).rejects.toThrow();
+    expect(await chain.read(2, 'new', 'a', async () => page)).toEqual(page);
+  });
+
   it('shares a prepared successor page and hands it out exactly once', async () => {
     const chain = new EarlierPageChain();
     const load = vi.fn(async () => page);

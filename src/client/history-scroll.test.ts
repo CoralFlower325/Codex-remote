@@ -4,6 +4,24 @@ import { HistoryScroll, historyScrollDelta, laterHistoryLoadReady } from './hist
 afterEach(() => vi.useRealTimers());
 
 describe('history insertion during scrolling', async () => {
+  it('settles through repeated upward input at the clamped edge, never during a held touch', async () => {
+    vi.useFakeTimers();
+    const settled = vi.fn();
+    const scroll = new HistoryScroll(settled);
+    scroll.activity();
+    for (let i = 0; i < 4; i++) {
+      scroll.wheel(-70, 0);
+      await vi.advanceTimersByTimeAsync(40);
+    }
+    expect(settled).toHaveBeenCalledOnce();
+    scroll.startTouch(80);
+    scroll.wheel(-70, 0);
+    scroll.requestIdleCheck();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(settled).toHaveBeenCalledOnce();
+    scroll.cancel();
+  });
+
   it('keeps upward intent through Safari top overscroll and its rebound', () => {
     expect(historyScrollDelta(80, -75, 1000)).toBe(-80);
     expect(historyScrollDelta(-75, -20, 1000)).toBe(0);

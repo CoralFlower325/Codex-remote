@@ -17,9 +17,12 @@ and operating limits. The [documentation index](README.md) separates these from
 historical evidence. Dated acceptance records retain
 their original scope and do not establish current physical-device performance.
 
-The current published release is Remote **0.3.4** / manager **0.3.4**.
-See the [Remote release](https://github.com/CoralFlower325/Codex-remote/releases/tag/v0.3.4)
+The current published release is Remote **0.3.5** / manager **0.3.4**.
+See the [Remote release](https://github.com/CoralFlower325/Codex-remote/releases/tag/v0.3.5)
 and the [independent manager release](https://github.com/CoralFlower325/Codex-remote/releases/tag/manager-v0.3.4).
+Remote 0.3.5 shares pending history reads, accepts up to two cached successor
+pages per upward request, and uses the virtualizer instance hook to preserve
+reading position. Chat and menu transitions respect reduced motion.
 Remote verifies Desktop session reads and supports the native app host transport.
 Manager checks each origin and supports opt-in scoped recovery. macOS live acceptance
 and physical-phone network tests remain separate from CI.

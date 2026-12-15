@@ -22,7 +22,7 @@ interface ThreadServices {
   recordQuestions(threadId: string, items: unknown[]): void;
   reportImageFailure(): void;
   config: { codexWorkdir: string };
-  historyCache?: Pick<ThreadHistoryCache, 'historyPage' | 'timingsPage' | 'prewarm' | 'trackForeground'>;
+  historyCache?: Pick<ThreadHistoryCache, 'historyPage' | 'timingsPage' | 'prewarm' | 'trackForeground'> & Partial<Pick<ThreadHistoryCache, 'successors'>>;
 }
 
 export function threadRouter({ requireAuth, codexBridge, workspaceSnapshots,
@@ -107,9 +107,14 @@ export function threadRouter({ requireAuth, codexBridge, workspaceSnapshots,
         : conversation
         ? readConversationHistoryPage(request, threadId, cursor, Math.min(limit, 100))
         : readThreadHistoryPage(request, threadId, cursor, limit, direction));
-      recordQuestions(threadId, result.items.map(entry => entry.item));
-      for (const entry of result.items) void localImages.remember(entry.item).catch(reportImageFailure);
-      res.json(result);
+      const ahead = req.query.lookahead === '2' ? 2 : req.query.lookahead === '1' ? 1 : 0;
+      const successors = ahead && conversation && !item && !('continuationError' in result)
+        ? historyCache?.successors?.(threadId, result.nextCursor, Math.min(limit, 100), ahead) ?? [] : [];
+      for (const page of [result, ...successors]) {
+        recordQuestions(threadId, page.items.map(entry => entry.item));
+        for (const entry of page.items) void localImages.remember(entry.item).catch(reportImageFailure);
+      }
+      res.json(successors.length ? { ...result, successors } : result);
     })
   );
 
