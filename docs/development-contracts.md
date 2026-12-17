@@ -395,8 +395,8 @@ Release and privacy policy remains in AGENTS.md.
   command-line secrets. Password changes invalidate all sessions; revoke live
   WS/SSE/terminal access as well as later requests. Store private device metadata.
   New passwords require 12–256 characters and reject obvious repeated/common
-  values; existing hashes remain usable. Default bearer lifetime is seven days
-  with 24-hour idle expiry. Strict incoming checks enforce revocation immediately;
+  values; existing hashes remain usable. Default bearer lifetime and idle expiry
+  are both 15 days; explicit bounded overrides remain supported. Strict incoming checks enforce revocation immediately;
   outgoing event bursts share successful checks for at most one second.
   Distributed login failures have a rolling global budget and a reserved local
   recovery slot; do not claim this provides network DDoS protection.

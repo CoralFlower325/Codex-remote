@@ -2,6 +2,10 @@ export interface ReleaseNote { version: string; changes: string[] }
 
 // Public release metadata only; never include host paths or conversation data.
 export const releaseNotes: ReleaseNote[] = [
+  { version: '0.3.6', changes: [
+    '浏览器登录默认有效期改为 15 天；连续 15 天未使用后才会要求重新输入访问密码。',
+    '`SESSION_DAYS` 和 `SESSION_IDLE_HOURS` 仍可显式配置，最长均为 30 天。本机管理器 0.3.4 无变更。'
+  ] },
   { version: '0.3.5', changes: [
     '持续上翻时更早显示旧消息，合并重复读取，修复切换会话后停在最新消息上方的问题。',
     '切换页面、会话和菜单时加入短过渡，减少长会话滚动时的重复渲染。支持系统的减少动态效果设置。',

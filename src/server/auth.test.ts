@@ -40,8 +40,11 @@ describe('password authentication', () => {
   it('verifies signed sessions and rejects tampering', async () => {
     const auth = await import('./auth.js');
     const token = auth.issueSession();
+    const session = auth.verifySessionToken(token);
 
-    expect(auth.verifySessionToken(token)?.sid).toBeTruthy();
+    expect(session?.sid).toBeTruthy();
+    expect(session?.exp).toBe(session!.iat + 15 * 24 * 60 * 60);
+    expect(auth.sessionCookie(token, true)).toContain(`Max-Age=${15 * 24 * 60 * 60}`);
     expect(auth.verifySessionToken(`${token}x`)).toBeNull();
     expect(auth.verifySessionToken(undefined)).toBeNull();
   });
@@ -129,9 +132,13 @@ describe('password authentication', () => {
     const auth = await import('./auth.js');
     await auth.setPassword('synthetic password');
     const token = auth.issueSession();
-    const device = auth.authenticatedDevices().devices[0];
-    const old = new Date(Date.now() - 25 * 60 * 60_000);
-    fs.utimesSync(path.join(tempDir, 'authenticated-devices', device.id + '.json'), old, old);
+    const deviceFile = path.join(tempDir, 'authenticated-devices', auth.authenticatedDevices().devices[0].id + '.json');
+    const idleWindow = 15 * 24 * 60 * 60_000;
+    const withinWindow = new Date(Date.now() - idleWindow + 60_000);
+    fs.utimesSync(deviceFile, withinWindow, withinWindow);
+    expect(auth.verifySessionToken(token)).not.toBeNull();
+    const expired = new Date(Date.now() - idleWindow - 60_000);
+    fs.utimesSync(deviceFile, expired, expired);
     expect(auth.verifySessionToken(token)).toBeNull();
     const secret = path.join(tempDir, 'session-secret');
     fs.writeFileSync(secret, 'corrupt', 'utf8');
