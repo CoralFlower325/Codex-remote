@@ -41,7 +41,7 @@ const inheritedEnvironment = Object.fromEntries([
   'HOST', 'PORT', 'LAN_PORT', 'LAN_ADDRESS', 'LAN_CERT_FILE', 'LAN_KEY_FILE', 'LAN_ALLOW_HTTP',
   'DATA_DIR', 'PUBLIC_ORIGIN', 'ALLOWED_ORIGINS',
   'CODEX_BINARY', 'CODEX_HOME', 'CODEX_WORKDIR', 'CODEX_DESKTOP_DEBUG_PORT',
-  'TRUST_PROXY', 'SESSION_DAYS', 'DOTENV_CONFIG_PATH'
+  'TRUST_PROXY', 'SESSION_DAYS', 'SESSION_IDLE_HOURS', 'DOTENV_CONFIG_PATH'
 ].filter((key) => process.env[key] !== undefined).map((key) => [key, process.env[key]]));
 await import('dotenv/config');
 const [root, node, plist] = process.argv.slice(2);

@@ -13,7 +13,7 @@ subsequent native reads without duplicates, preserving message content and time
 anchors. See [native history ordering](native-history-order.md).
 Scrolling up prepares earlier messages without moving the conversation under your finger. Short transitions on chat, page and menu changes respect the system’s reduced motion setting.
 
-Remote 0.3.5 pairs with manager 0.3.4. See [downloads and updates](update-downloads.md)
+Remote 0.3.6 pairs with manager 0.3.4. See [downloads and updates](update-downloads.md)
 for the separately released runtime and manager installers. Version 0.3.0 was withdrawn because its
 global CLI adapter could break Codex Desktop startup. Manager self-update remains
 paused; see [the 0.2.0AU checkpoint](manager-self-update-checkpoints.md).
@@ -79,7 +79,7 @@ Detailed setup, everyday controls and operating limits. Screenshots use syntheti
 
 The manager checks each public origin separately. Enable automatic repair for the selected installation to recheck repeated failures and recover managed services while the manager is running. A single timeout does not trigger a restart. An explicit stop is respected.
 
-Remote 0.3.5 verifies the connection by reading a page of chats and rechecks it while idle. Upgrade the backend separately; older hosts report transport only. Open Remote prefers a verified alternate if the primary fails. Probes originate from this host, not your phone. Confirmed repair targets failed managed components and can launch a missing Desktop. It never automatically closes a running Desktop. On macOS external Cloudflare services still require separate selection and confirmation and are excluded from ordinary start and stop.
+Remote 0.3.6 verifies the connection by reading a page of chats and rechecks it while idle. Upgrade the backend separately; older hosts report transport only. Open Remote prefers a verified alternate if the primary fails. Probes originate from this host, not your phone. Confirmed repair targets failed managed components and can launch a missing Desktop. It never automatically closes a running Desktop. On macOS external Cloudflare services still require separate selection and confirmation and are excluded from ordinary start and stop.
 
 ## Requirements
 
@@ -380,8 +380,8 @@ cp .env.example .env
 | `LAN_PORT` | `0` | Optional secondary LAN/VPN listener; configure with `npm run setup:lan` |
 | `LAN_CERT_FILE` / `LAN_KEY_FILE` | Empty | Optional LAN/VPN HTTPS certificate and private key |
 | `LAN_ALLOW_HTTP` | `0` | Explicit plaintext LAN opt-in; use only on a trusted private network |
-| `SESSION_DAYS` | `7` | Browser session lifetime, maximum 30 days |
-| `SESSION_IDLE_HOURS` | `24` | Idle timeout, maximum 168 hours |
+| `SESSION_DAYS` | `15` | Maximum days before asking for the password again, up to 30 days |
+| `SESSION_IDLE_HOURS` | `360` | Hours of inactivity before asking for the password again, up to 720 hours |
 
 Keep `HOST` on loopback when using a local tunnel or reverse proxy. The Windows tunnel helper assumes port `4545` unless you pass its `-LocalUrl` parameter.
 Remote also probes the standard Desktop port `9229` when explicit and discovered endpoints are stale.
@@ -464,7 +464,7 @@ current-version checks never refresh. Main-chat text survives, while unsent
 images, skills and temporary chats clear on refresh. It updates Remote, leaving
 the manager at its own version. A missing task keeps its ID and offers an explicit
 status retry without resubmitting installation. A separate update check can observe
-the host's current task. Remote 0.3.5 prefers the project-owned distribution,
+the host's current task. Remote 0.3.6 prefers the project-owned distribution,
 then official GitHub; manager 0.3.4 downloads from its independent GitHub Release.
 Metadata allows 15 seconds per source; each
 asset attempt allows 30 seconds for headers, 60 seconds without body data and
@@ -957,7 +957,7 @@ cannot load external resources or arbitrary HTML.
 - The production service worker caches only the public application shell and static assets. Repeat navigation returns the installed shell immediately; its document and modules stay on the same version while new versions install in the background. Close all open Remote windows and reopen to activate a waiting update. Workspace prewarming starts for returning-device shells or after authentication/login; anonymous HTML no longer forces a Workspace module preload. The service worker still downloads the public shell in the background, so this does not promise a halved total first-visit transfer. API responses, chats, approvals, images, and terminal data are not stored in its cache. Offline shell availability does not make chats available offline. Install the site from a supporting HTTPS browser, or use Safari's Add to Home Screen.
 - After a successful login, a boolean device hint allows repeat entry to display the empty workspace immediately while authentication runs in the background. The hint contains no credentials or chat data and never grants access. Tasks and the socket still wait for server verification; expiry and logout clear the hint. This shortens the full-screen wait, not the network authentication round trip.
 - Local browser User Timing marks (`remote:shell`, `remote:auth`, `remote:bootstrap`, `remote:tasks`, `remote:chat`, `remote:connected`) record the latest completion of each phase without message content or automatic telemetry. Controlled before/after measurements and real-device limits are documented in [startup acceptance](startup-acceptance.md).
-- For a fixed trusted device, sign in once in the browser or installed app you will use, then pin that entry to the home screen or taskbar. The HttpOnly session lasts seven days by default (`SESSION_DAYS`, maximum 30) and expires after 24 idle hours (`SESSION_IDLE_HOURS`, maximum 168); expiry, signing out, clearing site data, or resetting the server session secret requires signing in again. Keep the same HTTPS origin and browser profile. A home-screen installation may have separate browser storage.
+- For a fixed trusted device, sign in once in the browser or installed app you will use, then pin that entry to the home screen or taskbar. The HttpOnly session asks for the password again after 15 days by default, whether measured from sign-in (15-day lifetime) or from the last use (15 days idle); `SESSION_DAYS` and `SESSION_IDLE_HOURS` remain explicitly configurable, up to 30 days. Signing out, clearing site data, or resetting the server session secret requires signing in again. Keep the same HTTPS origin and browser profile. A home-screen installation may have separate browser storage.
 - The tunnel installers default to HTTP/2. Windows accepts `-TunnelProtocol auto|http2|quic` on `scripts/install-task-windows.ps1`; the macOS tunnel installer accepts `TUNNEL_PROTOCOL`. Compare protocols on the actual host before changing them; a slow route can still dominate dynamic requests.
 
 ### Updating a Home-Screen Installation

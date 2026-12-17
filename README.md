@@ -56,7 +56,7 @@ Scrolling up prepares earlier messages without moving the conversation under you
 
 | Component | Stable release | Use |
 | --- | --- | --- |
-| Remote | [Remote **0.3.5**](https://github.com/CoralFlower325/Codex-remote/releases/tag/v0.3.5) | Signed Windows x64 and macOS Apple Silicon runtime packages for updating an existing Remote installation |
+| Remote | [Remote **0.3.6**](https://github.com/CoralFlower325/Codex-remote/releases/tag/v0.3.6) | Signed Windows x64 and macOS Apple Silicon runtime packages for updating an existing Remote installation |
 | Desktop Manager (optional) | [Desktop manager **0.3.4**](https://github.com/CoralFlower325/Codex-remote/releases/tag/manager-v0.3.4) | Windows x64 installer and macOS Apple Silicon DMG and ZIP |
 
 The manager checks each public origin separately. Enable automatic repair for the selected installation to recheck repeated failures and recover managed services while the manager is running. A single timeout does not trigger a restart. An explicit stop is respected.
