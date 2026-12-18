@@ -31,8 +31,9 @@ export interface SlashOption {
   disabledReason?: string;
 }
 
-// A leading slash word is a command; paths, URLs and multiline text remain text.
+// A leading slash word is a command; paths, URLs and multiline text remain text except explicit goal drafts.
 export function parseSlashQuery(text: string): SlashQuery | null {
+  if (text.startsWith('/goal ') && /[\r\n]/.test(text)) return { name: 'goal', argument: text.slice(6) };
   const match = /^\/([\p{L}\p{N}_-]*)(?:[ \t]+([^\r\n]*))?$/u.exec(text);
   return match ? { name: match[1] ?? '', argument: match[2] ?? '' } : null;
 }
@@ -73,8 +74,11 @@ export function collaborationMode(mode: 'default' | 'plan', model: string, effor
   return { mode, settings: { model, reasoning_effort: effort || null, developer_instructions: null } };
 }
 
-export function turnInput(text: string, attachments: Array<{ url: string; kind?: 'image' } |
+export function turnInput(text: string, attachments: Array<{ url: string; kind?: 'image'; status?: string } |
   (DocumentReference & { kind: 'document'; status?: string })>, skills: SkillInfo[] = []) {
+  if (attachments.some(entry => entry.kind !== 'document' && (entry.status || !entry.url))) {
+    throw new Error('请等图片读取完成，或移除读取失败的图片。');
+  }
   const documents = attachments.filter((entry): entry is DocumentReference & { kind: 'document'; status?: string } =>
     entry.kind === 'document');
   if (documents.some(document => document.status || !document.path)) throw new Error('请等待附件上传完成，或移除上传失败的附件。');

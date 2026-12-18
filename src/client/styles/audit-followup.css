@@ -17,3 +17,41 @@
 .app-shell[data-layout="mobile"] .thread-recovery { flex-wrap: wrap; }
 .app-shell[data-layout="mobile"] .composer-toolbar-left { min-width: 0; }
 .app-shell[data-layout="mobile"] .composer-submit { flex: 0 0 auto; }
+
+.workspace-errors .pending-action { flex-wrap: wrap; height: auto; gap: 4px 12px; }
+.workspace-errors .pending-action span { flex: 1 1 240px; white-space: normal; overflow-wrap: anywhere; }
+.workspace-errors .pending-action button { min-height: 36px; }
+
+.composer-running { display: flex; justify-content: flex-end; padding: 0 2px 3px; }
+.composer-running button { display: inline-flex; align-items: center; gap: 6px; min-height: 32px;
+  padding: 0 10px; border-radius: 16px; background: transparent; color: inherit; font-size: 12px; }
+.composer-running button:hover { background: rgb(128 128 128 / 12%); }
+@media (pointer: coarse) { .composer-running button { min-height: 40px; } }
+
+.command-notice.home-draft-choice { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
+.home-draft-choice span { overflow-wrap: anywhere; }
+.command-notice button { min-height: 32px; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+
+.side-stop-dialog { color: inherit; border: 0; border-radius: 18px; max-width: min(400px, 92vw); padding: 20px; }
+.side-stop-dialog::backdrop { background: rgb(0 0 0 / 28%); }
+.side-stop-dialog p { font-size: 14px; line-height: 1.6; }
+.side-stop-dialog > div { display: flex; flex-wrap: wrap; justify-content: end; gap: 6px; }
+.side-stop-dialog button { padding: 8px 10px; border-radius: 16px; font-size: 13px; min-height: 40px; }
+.side-stop-dialog button:last-child { color: white; background: #222; }
+
+.navigation-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 3px; padding: 0 10px 4px; }
+.navigation-controls button { border-radius: 12px; min-height: 34px; padding: 4px 8px; color: var(--ink); font-size: 12px; }
+.navigation-controls button:hover, .navigation-controls button[aria-pressed=true] { background: var(--surface-hover); }
+.navigation-scope { margin: 0 14px 8px; font-size: 12px; color: var(--muted); }
+.navigation-controls button:disabled { opacity: .45; }
+@media (pointer: coarse) { .navigation-controls button { min-height: 40px; } }
+
+.navigation-controls button, .composer-running button, .side-stop-dialog button,
+.home-draft-choice button, .command-notice > button { border: none; cursor: pointer; }
+.navigation-controls button, .side-stop-dialog button:not(:last-child),
+.home-draft-choice button, .command-notice > button { background: transparent; }
+.navigation-controls button:is(:hover, [aria-pressed=true]), .side-stop-dialog button:not(:last-child):hover {
+  background: var(--surface-hover);
+}
+.composer-running button { background: var(--bg-subtle); }
+.queue-cleanup { font-size: 12px; color: var(--ink); line-height: 1.3; }

@@ -302,15 +302,15 @@ describe('structural row estimates', () => {
     const sections = sectionsOf(steeredTurn(0));
     const userSection = sections.find(section => section.user)!;
     const userEstimate = estimateLayoutRowHeight(userSection, { expanded: false, completed: true, showError: false });
-    expect(userEstimate).toBeGreaterThan(110);
-    expect(userEstimate).toBeLessThan(135);
+    expect(userEstimate).toBeGreaterThan(70);
+    expect(userEstimate).toBeLessThan(85);
     // A divider section whose final answer lives in a later section
     // (steered shape) prices at margin + divider alone.
     const steered = sectionsOf(steeredTurn(1));
     const divider = steered.find(section => section.showTiming)!;
     const dividerEstimate = estimateLayoutRowHeight(divider, { expanded: false, completed: true, showError: false });
-    expect(dividerEstimate).toBeGreaterThan(55);
-    expect(dividerEstimate).toBeLessThan(85);
+    expect(dividerEstimate).toBeGreaterThan(32);
+    expect(dividerEstimate).toBeLessThan(45);
   });
 
   it('grows with answer length and with expansion instead of flat constants', () => {

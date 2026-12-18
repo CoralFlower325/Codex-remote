@@ -30,13 +30,16 @@ export function App() {
     setAuth(null);
     setRevision(value => value + 1);
   }, []);
-  const expireAuth = useCallback(() => {
+  const [authNotice, setAuthNotice] = useState('');
+  const expireAuth = useCallback((notice = '') => {
+    setAuthNotice(notice);
     void clearDeviceSnapshots();
     rememberDevice(false);
     setReturningDevice(false);
     refreshAuth();
   }, [refreshAuth]);
   const signedIn = useCallback(() => {
+    setAuthNotice('');
     rememberDevice(true);
     setReturningDevice(true);
     establishedRef.current = true;
@@ -97,7 +100,7 @@ export function App() {
   }
 
   if (auth && !auth.authenticated) {
-    return <LoginPage onDone={signedIn} />;
+    return <LoginPage notice={authNotice} onDone={signedIn} />;
   }
 
   return <PanelBoundary><Suspense fallback={<FullScreenLoader label="正在打开工作区" />}>
@@ -184,7 +187,7 @@ function SetupPage({ setupAllowed, onDone }: { setupAllowed: boolean; onDone: ()
   );
 }
 
-function LoginPage({ onDone }: { onDone: () => void }) {
+function LoginPage({ onDone, notice }: { onDone: () => void; notice: string }) {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -194,7 +197,7 @@ function LoginPage({ onDone }: { onDone: () => void }) {
   return (
     <AuthShell
       title="登录"
-      description=""
+      description={notice}
     >
       <form
         className="auth-form"

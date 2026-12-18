@@ -13,7 +13,7 @@ subsequent native reads without duplicates, preserving message content and time
 anchors. See [native history ordering](native-history-order.md).
 Scrolling up prepares earlier messages without moving the conversation under your finger. Short transitions on chat, page and menu changes respect the system’s reduced motion setting.
 
-Remote 0.3.6 pairs with manager 0.3.4. See [downloads and updates](update-downloads.md)
+Remote 0.3.7 pairs with manager 0.3.4. See [downloads and updates](update-downloads.md)
 for the separately released runtime and manager installers. Version 0.3.0 was withdrawn because its
 global CLI adapter could break Codex Desktop startup. Manager self-update remains
 paused; see [the 0.2.0AU checkpoint](manager-self-update-checkpoints.md).
@@ -79,7 +79,7 @@ Detailed setup, everyday controls and operating limits. Screenshots use syntheti
 
 The manager checks each public origin separately. Enable automatic repair for the selected installation to recheck repeated failures and recover managed services while the manager is running. A single timeout does not trigger a restart. An explicit stop is respected.
 
-Remote 0.3.6 verifies the connection by reading a page of chats and rechecks it while idle. Upgrade the backend separately; older hosts report transport only. Open Remote prefers a verified alternate if the primary fails. Probes originate from this host, not your phone. Confirmed repair targets failed managed components and can launch a missing Desktop. It never automatically closes a running Desktop. On macOS external Cloudflare services still require separate selection and confirmation and are excluded from ordinary start and stop.
+Remote 0.3.7 verifies the connection by reading a page of chats and rechecks it while idle. Upgrade the backend separately; older hosts report transport only. Open Remote prefers a verified alternate if the primary fails. Probes originate from this host, not your phone. Confirmed repair targets failed managed components and can launch a missing Desktop. It never automatically closes a running Desktop. On macOS external Cloudflare services still require separate selection and confirmation and are excluded from ordinary start and stop.
 
 ## Requirements
 
@@ -464,7 +464,7 @@ current-version checks never refresh. Main-chat text survives, while unsent
 images, skills and temporary chats clear on refresh. It updates Remote, leaving
 the manager at its own version. A missing task keeps its ID and offers an explicit
 status retry without resubmitting installation. A separate update check can observe
-the host's current task. Remote 0.3.6 prefers the project-owned distribution,
+the host's current task. Remote 0.3.7 prefers the project-owned distribution,
 then official GitHub; manager 0.3.4 downloads from its independent GitHub Release.
 Metadata allows 15 seconds per source; each
 asset attempt allows 30 seconds for headers, 60 seconds without body data and
@@ -577,8 +577,7 @@ In the right inspector, choose **New tab (+) > Side chat**. Each tab has its own
 draft, model, supported reasoning levels, permissions, and send/stop controls.
 The native temporary chat is created on first send and inherits the main chat's
 context at that moment. Later messages remain independent. Hiding the inspector
-preserves its tabs; closing a Remote-created side-chat tab interrupts its active
-turn and releases the temporary chat. Closing a Desktop-managed viewer only
+preserves its tabs. For a running Remote-created side chat, choose to hide it and keep working, or confirm stopping that turn and closing the temporary chat. Closing a Desktop-managed viewer only
 removes the Remote tab and watch; Desktop keeps ownership and continues running.
 
 Model and reasoning choices use the native catalog and apply to the next new
@@ -831,7 +830,14 @@ command available and applies the new mode after that turn completes.
 Compaction, review and fork still require a saved idle chat. Existing images
 remain attached when using settings commands.
 
-Commands call the owning App Server or open the corresponding UI. A failed command keeps its draft and reports the native error. Unknown slash words are not silently sent to the model. Paths containing further slashes and multiline messages remain ordinary text. The available list is the adaptation above, not every CLI-only or Desktop-only command; unsupported runtime methods report an error. Native compaction/review/fork mutations have synthetic browser acceptance; this release's live native check covers skill/mode/MCP reads, not model-billed reviews or compaction on real chats.
+Commands call the owning App Server or open the corresponding UI. A failed command keeps its draft and reports the native error. Unknown slash words are not silently sent to the model. Tab completes a command without executing it; Shift+Tab moves focus. Paths and multiline messages remain ordinary text except for an explicit `/goal ` draft. The available list is the adaptation above, not every CLI-only or Desktop-only command; unsupported runtime methods report an error. Native compaction/review/fork mutations have synthetic browser acceptance; this release's live native check covers skill/mode/MCP reads, not model-billed reviews or compaction on real chats.
+
+### Drafts, recovery and search
+
+- New chats keep separate drafts by project and root. Refresh verifies the original directory. If it is unavailable, choose again. Leave the draft behind or explicitly move it to an empty destination. Image reads block sending until ready; retry or remove failed files. Goal and drawing prefixes preserve the text; Escape removes the prefix.
+- A separate Stop action remains available with a draft. Switching chats preserves the current turn's queue choice, deferred plan mode, pending answers and reading position in this workspace. If steering succeeds but removal fails, only removal can be retried. Check uncertain operations individually by chat, action and time. Releasing one does not resend anything.
+- The conversation index first searches summaries and indicates partial coverage while loading. Switch to loaded prompts and replies to search beyond excerpts without fetching all history. Reopen to step through results, clear the search or return to the original position. Mobile Back closes the inspector first. Closing sidebar search clears the filter; collapsing filtered groups leaves normal preferences intact.
+- Discarding unsaved automation changes requires confirmation. Logout or authentication expiry removes attachments and skills; the same tab keeps main-chat text and flags drafts needing context restored.
 
 ## Models, Permissions, and State
 
@@ -873,7 +879,7 @@ and up to 100 characters of the final reply or question preview. A title may fal
 native preview; this content can appear on the device's lock screen. Tool and
 command output are excluded. Title lookup falls back after 1.5 seconds.
 Disable affects this device; successful
-logout also removes its subscription. Expiring browser login alone does not
+logout attempts to remove its subscription. A timeout or failure does not block logout; check the separate notification status on the login page. Expiring browser login alone does not
 revoke an existing OS push subscription; use Disable or remove the site's
 notification permission. Delivery depends on system settings, Focus modes and
 the push service. A test accepted by the service is not proof that a real phone

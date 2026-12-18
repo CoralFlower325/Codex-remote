@@ -1,10 +1,10 @@
 import { v5 as fingerprint } from 'uuid';
-import { actionIntent } from './action-intents';
+import { actionIntent, isPendingAction } from './action-intents';
 import type { ChatInput } from './queued-messages';
 
 const storageKey = 'codex-remote:side-input-actions:v1';
 const namespace = 'ae81eb8c-7024-41db-b630-d81240f1c911';
-type Attempt = { method: 'turn/start' | 'turn/steer'; expectedTurnId?: string };
+type Attempt = { actionId?: string; method: 'turn/start' | 'turn/steer'; expectedTurnId?: string };
 
 function readAttempts(): Map<string, Attempt> {
   try {
@@ -28,6 +28,9 @@ export function sideChatAction(threadId: string, input: ChatInput, activeTurnId:
   startSettings: Record<string, unknown>) {
   const hash = fingerprint(JSON.stringify([threadId, input]), namespace);
   const attempts = readAttempts();
+  for (const [key, value] of attempts) {
+    if (value.actionId && !isPendingAction(value.actionId)) attempts.delete(key);
+  }
   const attempt = attempts.get(hash) ?? (activeTurnId
     ? { method: 'turn/steer' as const, expectedTurnId: activeTurnId }
     : { method: 'turn/start' as const });
@@ -35,7 +38,7 @@ export function sideChatAction(threadId: string, input: ChatInput, activeTurnId:
     { expectedTurnId: attempt.expectedTurnId }) };
   const identity = actionIntent(attempt.method, params)!;
   if (!attempts.has(hash) && attempts.size >= 200) throw new Error('待核对的侧聊操作过多，请先检查侧聊记录。');
-  attempts.set(hash, attempt);
+  attempts.set(hash, { ...attempt, actionId: identity.id });
   persist(attempts);
   return {
     method: attempt.method, expectedTurnId: attempt.expectedTurnId,
@@ -43,7 +46,7 @@ export function sideChatAction(threadId: string, input: ChatInput, activeTurnId:
     complete() {
       identity.complete();
       const current = readAttempts();
-      current.delete(hash);
+      if (current.get(hash)?.actionId === identity.id) current.delete(hash);
       persist(current);
     }
   };

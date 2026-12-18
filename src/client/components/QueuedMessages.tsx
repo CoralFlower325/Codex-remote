@@ -1,3 +1,4 @@
+import { beginQueueAction, observeQueueActions, queueCleanup, saveQueueCleanup } from '../queue-cleanup';
 import { historyConfig } from '../history-config';
 import { Check, CornerDownRight, ListEnd, LoaderCircle, MoreHorizontal, Pencil, MessageCirclePlus, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -64,17 +65,23 @@ export function QueuedMessages({ transport, threadId, activeTurnId, connected, r
       } while (cursor);
       console.debug('[thread-dock] queue read finished', { elapsedMs: performance.now() - startedAt, count: collected.length });
       if (!disposed && request === version.current) {
+        const cleanup = queueCleanup(threadId);
+        if (cleanup.size) saveQueueCleanup(threadId, new Set(collected.filter(entry => cleanup.has(entry.id)).map(entry => entry.id)));
         setMessages(collected);
         const { settledClientUserMessageIds } = mergeQueuedMessages(collected, optimisticRef.current);
         if (settledClientUserMessageIds.length) onOptimisticSettledRef.current?.(settledClientUserMessageIds);
       }
     };
     const load = () => { void refresh().catch(error => { if (!disposed && !isAbortedRequest(error)) onError(error); }); };
+    const unwatch = observeQueueActions(threadId, (id, refresh) => {
+      setBusy(id);
+      if (refresh) load();
+    });
     load();
     const unsubscribe = transport.subscribe((method, params) => {
       if (params.threadId === threadId && ['thread/queue/changed', 'turn/started', 'turn/completed'].includes(method)) load();
     });
-    return () => { disposed = true; controller.abort(); version.current++; unsubscribe(); };
+    return () => { disposed = true; unwatch(); controller.abort(); version.current++; unsubscribe(); };
   }, [readable, connected, threadId, transport, refreshToken]);
 
   useEffect(() => {
@@ -87,8 +94,9 @@ export function QueuedMessages({ transport, threadId, activeTurnId, connected, r
   }, [menu]);
 
   async function act(message: QueuedSubmission, action: 'send' | 'delete' | 'save' | 'side') {
-    if (busy || !connected) return;
-    setBusy(message.id);
+    if (busy || !connected || (action !== 'delete' && queueCleanup(threadId).has(message.id))) return;
+    const operation = beginQueueAction(threadId, message.id);
+    if (!operation) return;
     setMenu(null);
     try {
       if (action === 'save') {
@@ -99,32 +107,31 @@ export function QueuedMessages({ transport, threadId, activeTurnId, connected, r
       } else {
         if (action === 'send') {
           const turnId = turnRef.current;
-          if (turnId && onSteerQueued) {
-            // Optimistic path: the message appears in the timeline at once
-            // via remote.steerQueued, reusing this submission's own
-            // clientUserMessageId. The steer is the point of no return, so
-            // queue cleanup afterwards never reports a failure: the native
-            // queue read re-asserts the truth on its next refresh.
-            await onSteerQueued(message);
-            await transport.rpc('thread/queue/delete', { threadId, queuedSubmissionId: message.id })
-              .catch(() => null);
-            setMessages(current => current.filter(entry => entry.id !== message.id));
+          if (!turnId) {
+            await transport.rpc('thread/queue/start', { threadId, queuedSubmissionId: message.id });
             return;
           }
-          if (turnId) await transport.rpc('turn/steer', {
-            threadId, expectedTurnId: turnId, input: message.input,
-            clientUserMessageId: message.clientUserMessageId
+          if (onSteerQueued) await onSteerQueued(message);
+          else await transport.rpc('turn/steer', {
+            threadId, expectedTurnId: turnId, input: message.input, clientUserMessageId: message.clientUserMessageId
           });
-          else await transport.rpc('thread/queue/start', { threadId, queuedSubmissionId: message.id });
-          if (!turnId) return;
+          if (!operation.current()) return;
+          version.current++;
+          saveQueueCleanup(threadId, new Set(queueCleanup(threadId)).add(message.id));
         }
         if (action === 'side') onOpenSideChat(message.input);
         const result = await transport.rpc<{ deleted: boolean }>('thread/queue/delete', { threadId, queuedSubmissionId: message.id });
+        if (!operation.current()) return;
         if (!result.deleted) throw new Error('待发消息已发生变化，请检查当前队列。');
+        version.current++;
+        const remaining = new Set(queueCleanup(threadId));
+        if (remaining.delete(message.id)) saveQueueCleanup(threadId, remaining);
         setMessages(current => current.filter(entry => entry.id !== message.id));
       }
-    } catch (error) { onError(error); }
-    finally { setBusy(null); }
+    } catch (error) {
+      if (!queueCleanup(threadId).has(message.id)) onError(error);
+    }
+    finally { operation.finish(true); }
   }
 
   const display = mergeQueuedMessages(messages, optimisticMessages).messages;
@@ -148,6 +155,11 @@ export function QueuedMessages({ transport, threadId, activeTurnId, connected, r
         {pending ? <LoaderCircle size={15} className="spin" aria-hidden="true" /> : <ListEnd size={15} aria-hidden="true" />}
         <span className="queued-message-text" title={queuedDraft(message.input).text}>{queuedDraft(message.input).text ||
           queuedDraft(message.input).attachments.find(attachment => attachment.kind === 'document')?.name || '附件或技能'}</span>
+        {queueCleanup(threadId).has(message.id) ? <>
+          <span className="queue-cleanup" role="status">已引导，仍待移出队列</span>
+          <button type="button" className="queued-steer" disabled={!connected || Boolean(busy)}
+            onClick={() => void act(message, 'delete')}>重试移除</button>
+        </> : <>
         <button type="button" className="queued-steer" disabled={pending || !connected || Boolean(busy)}
           onClick={() => void act(message, 'send')}><CornerDownRight size={14} />{activeTurnId ? '引导' : '发送'}</button>
         <button type="button" className="icon-button" aria-label="删除待发消息" title="删除待发消息"
@@ -157,6 +169,7 @@ export function QueuedMessages({ transport, threadId, activeTurnId, connected, r
             const rect = event.currentTarget.getBoundingClientRect();
             setMenu({ id: message.id, top: Math.max(8, rect.top - 130), right: Math.max(8, innerWidth - rect.right) });
           }}><MoreHorizontal size={17} /></button>
+        </>}
       </>}
     </div>;
     })}

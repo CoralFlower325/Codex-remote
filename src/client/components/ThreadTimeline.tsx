@@ -7,7 +7,8 @@ import { applyRememberedAnchors, projectTimeline, timelineTurnResponses, type Ti
 import type { TurnTiming } from '../../shared/turn-timing';
 import type { OutlineTurn } from '../../shared/thread-outline';
 import { ThreadNavigation, type NavigationTarget } from './ThreadNavigation';
-import { captureBlockAnchor, captureReadingAnchor, releaseReadingTail, restoreReadingAnchor, settleBlockAnchor, type BlockAnchor, type ReadingAnchor } from '../reading-anchor';
+import type { ThreadSession } from '../thread-session';
+import { visibleMessage, captureBlockAnchor, captureReadingAnchor, releaseReadingTail, restoreReadingAnchor, settleBlockAnchor, type BlockAnchor, type ReadingAnchor } from '../reading-anchor';
 import { HistoryScroll, historyScrollDelta, laterHistoryLoadReady, type BeforeHistoryCommit } from '../history-scroll';
 import { expandRangeByPixels, resolveSizeChangeAdjustment,
   shouldAdjustForSizeChange, virtualizeTimelineEnabled, type KeyAnchor } from '../timeline-virtual';
@@ -35,6 +36,9 @@ interface ThreadTimelineProps {
   onLoadEarlier: (beforeCommit?: BeforeHistoryCommit) => Promise<void>;
   onPrefetchEarlier?: (travellingUp: boolean) => Promise<void>;
   outlineTurns?: OutlineTurn[];
+  outlineLoading?: boolean;
+  ready?: boolean;
+  session?: ThreadSession;
   outlineError?: string | null;
   viewingHistory?: boolean;
   hasNewerHistory?: boolean;
@@ -66,6 +70,7 @@ export const ThreadTimeline = memo(function ThreadTimeline({
   onLoadEarlier,
   onPrefetchEarlier,
   outlineTurns = [],
+  outlineLoading = false, ready = true, session,
   outlineError = null,
   viewingHistory = false,
   hasNewerHistory = false,
@@ -84,7 +89,9 @@ export const ThreadTimeline = memo(function ThreadTimeline({
 }: ThreadTimelineProps) {
   const streamRef = useRef<HTMLDivElement | null>(null);
   const innerRef = useRef<HTMLDivElement | null>(null);
-  const stickToBottomRef = useRef(true);
+  const resumeRef = useRef(session?.reading ?? null);
+  const navigationOffset = useRef(24);
+  const stickToBottomRef = useRef(!resumeRef.current);
   const initialScrollReadyRef = useRef(false);
   const loadingEarlierRef = useRef(false);
   const earlierAttemptRef = useRef<string | null>(null);
@@ -385,11 +392,13 @@ export const ThreadTimeline = memo(function ThreadTimeline({
     const stream = streamRef.current;
     const key = navigationAnchorRef.current;
     if (!stream || !key) return;
-    const node = [...(innerRef.current?.querySelectorAll<HTMLElement>('[data-user-key]') ?? [])]
-      .find(node => node.dataset.userKey === key);
-    if (node) stream.scrollTop += node.getBoundingClientRect().top - stream.getBoundingClientRect().top - 24;
+    const node = [...(innerRef.current?.querySelectorAll<HTMLElement>('[data-message-id]') ?? [])]
+      .find(node => node.dataset.scrollAnchor === key);
+    if (node) stream.scrollTop += node.getBoundingClientRect().top - stream.getBoundingClientRect().top - navigationOffset.current;
   }, []);
   const navigate = useCallback(async (target: NavigationTarget) => {
+    resumeRef.current = null;
+    navigationOffset.current = target.offset ?? 24;
     setNavigationContext(true);
     earlierBoundaryRef.current = null;
     continuationTopRef.current = null;
@@ -405,12 +414,19 @@ export const ThreadTimeline = memo(function ThreadTimeline({
     historySettleRef.current = false;
     const key = itemKey({ turnId: target.turnId, id: target.itemId });
     navigationAnchorRef.current = key;
-    const find = () => [...(innerRef.current?.querySelectorAll<HTMLElement>('[data-user-key]') ?? [])]
-      .find(node => node.dataset.userKey === key);
-    const inRows = virtualActiveRef.current && rowsRef.current.some(row => row.section?.user &&
-      row.section.entries[0]?.type === 'message' &&
-      itemKey((row.section.entries[0] as Extract<TimelineEntry, { type: 'message' }>).item) === key);
-    if (!inRows && !find() && onRevealHistory) await onRevealHistory(target.turnId, target.itemId);
+    const find = () => [...(innerRef.current?.querySelectorAll<HTMLElement>('[data-message-id]') ?? [])]
+      .find(node => node.dataset.scrollAnchor === key);
+    const targetIndex = () => rowsRef.current.findIndex(row => row.section?.entries.some(entry =>
+      entry.type === 'message' && itemKey(entry.item) === key));
+    if (!(virtualActiveRef.current && targetIndex() >= 0) && !find() && onRevealHistory) {
+      const revealed = await onRevealHistory(target.turnId, target.itemId);
+      if (version === navigationVersionRef.current && !revealed) {
+        navigatingRef.current = false;
+        navigationAnchorRef.current = null;
+        setAwayFromBottom(true);
+        return;
+      }
+    }
     if (version !== navigationVersionRef.current) return;
     requestAnimationFrame(() => {
       if (version !== navigationVersionRef.current) return;
@@ -420,9 +436,7 @@ export const ThreadTimeline = memo(function ThreadTimeline({
         // by index, then let the DOM align converge on the measured row
         // (the inner ResizeObserver keeps re-aligning while measurements
         // settle, all under navigatingRef so scroll handling stays out).
-        const index = rowsRef.current.findIndex(row => row.section?.user &&
-          row.section.entries[0]?.type === 'message' &&
-          itemKey((row.section.entries[0] as Extract<TimelineEntry, { type: 'message' }>).item) === key);
+        const index = targetIndex();
         if (index >= 0) {
           virtualizerRef.current?.scrollToIndex(index, { align: 'start' });
           setAwayFromBottom(true);
@@ -834,6 +848,9 @@ export const ThreadTimeline = memo(function ThreadTimeline({
   useLayoutEffect(() => {
     mountedRef.current = true;
     return () => {
+      if (session && initialScrollReadyRef.current && !resumeRef.current && !navigatingRef.current) {
+        session.reading = stickToBottomRef.current ? null : visibleMessage(streamRef.current, innerRef.current);
+      }
       mountedRef.current = false;
       cancelAnimationFrame(readingFrameRef.current);
       readingFrameRef.current = 0;
@@ -848,6 +865,13 @@ export const ThreadTimeline = memo(function ThreadTimeline({
   }, [threadId]);
 
   useLayoutEffect(() => {
+    if (resumeRef.current) {
+      if (loading || !ready || snapshotState || !items.length) return;
+      initialScrollReadyRef.current = true;
+      onHistoryReading?.(threadId, true);
+      void navigate(resumeRef.current);
+      return;
+    }
     if (navigatingRef.current || viewingHistory) { initialScrollReadyRef.current = true; return; }
     if (initialScrollReadyRef.current) return;
     if (loading && items.length === 0) return;
@@ -855,7 +879,7 @@ export const ThreadTimeline = memo(function ThreadTimeline({
     readingAnchorRef.current = null;
     followLatest();
     initialScrollReadyRef.current = true;
-  }, [loading, threadId, viewingHistory, followLatest]);
+  }, [loading, ready, snapshotState, items.length, threadId, viewingHistory, followLatest, navigate]);
 
   useEffect(() => () => {
     navigationVersionRef.current += 1;
@@ -982,10 +1006,9 @@ export const ThreadTimeline = memo(function ThreadTimeline({
 
   if (loading && items.length === 0 && !Object.values(turnTimings).some(turn => turn.error)) {
     return (
-      <div className="message-stream message-stream--loading" aria-label="正在加载任务">
-        <div className="message-skeleton message-skeleton--short" />
-        <div className="message-skeleton message-skeleton--long" />
-        <div className="message-skeleton message-skeleton--medium" />
+      <div className="message-stream message-stream--loading" role="status" aria-label="正在加载任务">
+        <span className="activity-dots" aria-hidden="true"><i /><i /><i /></span>
+        <span>正在加载会话</span>
       </div>
     );
   }
@@ -1036,6 +1059,7 @@ export const ThreadTimeline = memo(function ThreadTimeline({
     </div></div>
   );
   const cancelVirtualRestore = () => {
+    resumeRef.current = null;
     cancelAnimationFrame(virtualRestoreFrameRef.current);
     virtualRestoreFrameRef.current = 0;
     virtualRestoreAttemptsRef.current = 0;
@@ -1057,7 +1081,8 @@ export const ThreadTimeline = memo(function ThreadTimeline({
     <HistoryThreadContext.Provider value={threadId}>
     <div className="timeline-shell">
     {snapshotNotice}
-    <ThreadNavigation turns={outlineTurns} streamRef={streamRef} innerRef={innerRef}
+    <ThreadNavigation turns={outlineTurns} items={items} searchState={session?.search}
+      outlineLoading={outlineLoading} partialBody={hasMoreHistory || hasNewerHistory || Boolean(snapshotState) || loading} streamRef={streamRef} innerRef={innerRef}
       busy={revealingHistory} error={outlineError} onNavigate={handleNavigate} />
     <div
       ref={streamRef}

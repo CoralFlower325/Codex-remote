@@ -47,6 +47,7 @@ export interface DirectoryView {
   threadsLoading: boolean;
   models: ModelInfo[];
   projects: ProjectInfo[];
+  projectsReady?: boolean;
   showArchived: boolean;
 }
 
@@ -74,6 +75,7 @@ export interface ConversationView {
   revealingHistory: boolean;
   outlineTurns: OutlineTurn[];
   outlineError: string | null;
+  outlineLoading?: boolean;
   loadingThread: boolean;
   historySnapshot: 'loading' | 'failed' | null;
   threadReady: boolean;
@@ -192,6 +194,7 @@ export function projectRemoteViews(remote: RemoteViewSource): RemoteViews {
       threadsLoading: remote.threadsLoading,
       models: remote.models,
       projects: remote.projects,
+      projectsReady: Boolean(remote.projectsReady),
       showArchived: remote.showArchived
     },
     permissions: {
@@ -217,6 +220,7 @@ export function projectRemoteViews(remote: RemoteViewSource): RemoteViews {
       revealingHistory: remote.revealingHistory,
       outlineTurns: remote.outlineTurns,
       outlineError: remote.outlineError,
+      outlineLoading: Boolean(remote.outlineLoading),
       loadingThread: remote.loadingThread,
       historySnapshot: remote.historySnapshot,
       threadReady: remote.threadReady,

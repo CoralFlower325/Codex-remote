@@ -92,6 +92,7 @@ export function useRemote({
   const [loadingLaterHistory, setLoadingLaterHistory] = useState(false);
   const [revealingHistory, setRevealingHistory] = useState(false);
   const [outlineTurns, setOutlineTurns] = useState<OutlineTurn[]>([]);
+  const [indexedThread, setIndexedThread] = useState<string | null>(null);
   const [outlineError, setOutlineError] = useState<string | null>(null);
   const [questionCounts, setQuestionCounts] = useState<Record<string, number>>({});
   const [serverRequests, setServerRequests] = useState<ServerRequest[]>([]);
@@ -1020,6 +1021,7 @@ export function useRemote({
     if (!activeThreadId) return;
     const controller = new AbortController();
     const threadId = activeThreadId;
+    setIndexedThread(null);
     setOutlineError(null);
     const readPage = async (cursor: string | null) => {
         await yieldToInteraction(controller.signal);
@@ -1053,11 +1055,14 @@ export function useRemote({
     };
     void (async () => {
       let cursor: string | null = null;
+      const seen = new Set<string>();
       do {
-        const nextCursor = await readPage(cursor);
-        if (nextCursor === cursor) break;
-        cursor = nextCursor;
+        cursor = await readPage(cursor);
+        if (controller.signal.aborted || threadId !== activeThreadRef.current) return;
+        if (cursor && seen.has(cursor)) throw new Error('回合目录分页重复。');
+        if (cursor) seen.add(cursor);
       } while (cursor);
+      setIndexedThread(threadId);
     })().catch(failed);
     return () => { controller.abort(); outlineRefreshRef.current = null; };
   }, [activeThreadId]);
@@ -2116,6 +2121,7 @@ export function useRemote({
     desktopModelDefaultsLoading,
     refreshPermissions,
     projects,
+    projectsReady: hasSeenNative('projects'),
     activeThreadId,
     activeTurnId,
     activeThread,
@@ -2134,6 +2140,7 @@ export function useRemote({
     revealingHistory,
     outlineTurns,
     outlineError,
+    outlineLoading: activeThreadId !== indexedThread && !outlineError,
     serverRequests,
     questionCounts,
     loadingThread,

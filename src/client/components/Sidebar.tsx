@@ -72,7 +72,14 @@ export function Sidebar({
   const sidebarRef = useRef<HTMLElement>(null);
   const projectDialogRef = useRef<HTMLDialogElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const deferredSearch = useDeferredValue(search);
+  const deferredValue = useDeferredValue(search);
+  const deferredSearch = search ? deferredValue : '';
+  const [searchExpansion, setSearchExpansion] = useState<Record<string, boolean>>({});
+  function closeSearch() {
+    onSearchChange('');
+    setSearchOpen(false);
+    setSearchExpansion({});
+  }
   const groups = useMemo(
     () => buildSidebarGroups(remote.threads, remote.projects, deferredSearch, 'all'),
     [remote.projects, remote.threads, deferredSearch]
@@ -118,7 +125,10 @@ export function Sidebar({
       onKeyDown={(event) => {
         if (event.defaultPrevented || event.target instanceof Element && event.target.closest('dialog[open]')) return;
         if (event.key === 'Escape') {
-          setAccountOpen(false); setSearchOpen(false);
+          if (searchOpen) {
+            event.preventDefault(); event.stopPropagation(); closeSearch(); return;
+          }
+          setAccountOpen(false);
           if (layout === 'mobile') onClose();
         }
         if (event.key === 'Tab' && layout === 'mobile' && open) {
@@ -134,17 +144,17 @@ export function Sidebar({
         <div className="sidebar-mode-row">
           <div className="sidebar-product"><strong>Codex</strong></div>
           <button type="button" className="icon-button sidebar-toolbar-button" aria-label="搜索任务"
-            title="搜索任务" aria-expanded={searchOpen} onClick={() => setSearchOpen(!searchOpen)}>
+            title="搜索任务" aria-expanded={searchOpen} onClick={() => searchOpen ? closeSearch() : setSearchOpen(true)}>
             <Search size={16} />
           </button>
         </div>
         {searchOpen && (
           <div className="sidebar-search-panel">
             <Search size={15} />
-            <input ref={searchRef} value={search} onChange={(event) => onSearchChange(event.target.value)}
+            <input ref={searchRef} value={search} onChange={event => { setSearchExpansion({}); onSearchChange(event.target.value); }}
               placeholder="搜索任务" aria-label="搜索任务" />
             <button type="button" className="icon-button icon-button--small" aria-label="关闭搜索"
-              onClick={() => { onSearchChange(''); setSearchOpen(false); }}><X size={14} /></button>
+              onClick={closeSearch}><X size={14} /></button>
           </div>
         )}
         <button type="button" className="sidebar-row new-chat-row" onClick={() => onNewTask()}>
@@ -164,12 +174,14 @@ export function Sidebar({
             <div className="sidebar-skeleton" aria-label="正在加载任务"><span /><span /><span /></div>
           )}
           {sections.map((section) => {
-            const expanded = Boolean(deferredSearch) || (expansion[section.id] ??
+            const expanded = search ? searchExpansion[section.id] ?? true : (expansion[section.id] ??
               (section.threads.some((thread) => thread.id === activeThreadId) || section.id === 'tasks'));
             return (
               <section className="project-group" key={section.id}>
                 <button type="button" className="sidebar-project-row" aria-expanded={expanded}
-                  onClick={() => setExpansion((current) => {
+                  onClick={() => search
+                    ? setSearchExpansion(current => ({ ...current, [section.id]: !expanded }))
+                    : setExpansion((current) => {
                     const next = { ...current, [section.id]: !expanded };
                     try { localStorage.setItem('sidebar-project-expansion', JSON.stringify(next)); } catch { /* Optional preference. */ }
                     return next;

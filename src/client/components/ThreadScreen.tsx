@@ -10,6 +10,7 @@ import type {
   DirectoryView,
   PermissionView
 } from '../remote-contracts';
+import type { ThreadSession } from '../thread-session';
 import type { ChatInput, QueuedSubmission } from '../queued-messages';
 import { editableInterruptedMessage, type UserMessage } from '../message-edit';
 import { turnInput } from '../slash-commands';
@@ -29,6 +30,7 @@ type ThreadScreenActions = Pick<ConversationActions,
   'editInterruptedMessage' | 'setGoal' | 'clearGoal' | 'interruptTurn' | 'steerQueued'>;
 
 export interface ThreadScreenProps {
+  session: ThreadSession;
   connection: Pick<ConnectionView, 'authenticated' | 'connected' | 'chatTransport'>;
   directory: Pick<DirectoryView, 'models' | 'showArchived'>;
   permissions: Pick<PermissionView, 'permissionProfiles'>;
@@ -52,6 +54,7 @@ export interface ThreadScreenProps {
 }
 
 export function ThreadScreen({
+  session,
   connection,
   directory,
   permissions,
@@ -73,12 +76,20 @@ export function ThreadScreen({
   onOpenSideChat,
   insertRequest
 }: ThreadScreenProps) {
-  const [queueEnabled, setQueueEnabled] = useState(true);
+  const [steeringTurn, setSteeringTurn] = useState(session.steeringTurn);
+  const queueEnabled = !conversation.activeTurnId || conversation.activeTurnId !== steeringTurn;
+  const setQueueEnabled = (enabled: boolean) => {
+    session.steeringTurn = enabled ? null : conversation.activeTurnId;
+    setSteeringTurn(session.steeringTurn);
+  };
   const [optimisticQueue, setOptimisticQueue] = useState<QueuedSubmission[]>([]);
   const [queueRefreshToken, setQueueRefreshToken] = useState(0);
   useEffect(() => {
-    if (!conversation.activeTurnId) setQueueEnabled(true);
-  }, [conversation.activeTurnId]);
+    if (conversation.threadReady && steeringTurn && conversation.activeTurnId !== steeringTurn) {
+      session.steeringTurn = null;
+      setSteeringTurn(null);
+    }
+  }, [conversation.threadReady, conversation.activeTurnId, steeringTurn, session]);
   const [editing, setEditing] = useState<UserMessage | null>(null);
   const editDisabled = !connection.connected || !conversation.threadReady || directory.showArchived ||
     Boolean(conversation.activeTurnId) || cwdChanging;
@@ -106,6 +117,9 @@ export function ThreadScreen({
         onPrefetchEarlier={actions.prefetchEarlierHistory}
         outlineTurns={conversation.outlineTurns}
         outlineError={conversation.outlineError}
+        outlineLoading={Boolean(conversation.outlineLoading)}
+        session={session}
+        ready={conversation.threadReady}
         viewingHistory={conversation.viewingHistory}
         hasNewerHistory={conversation.hasNewerHistory}
         newerHistoryCursor={conversation.newerHistoryCursor}
@@ -144,7 +158,7 @@ export function ThreadScreen({
             onRespond={actions.respondToRequest}
             onError={onError}
           />
-          {!conversation.viewingHistory && <QuestionDock items={conversation.items}
+          {!conversation.viewingHistory && <QuestionDock items={conversation.items} drafts={session.questions}
             disabled={!connection.connected || !conversation.threadReady || directory.showArchived ||
               attention.messageEditPending || cwdChanging}
             onSubmit={text => onSubmit(text, [], [])} onError={onError} />}

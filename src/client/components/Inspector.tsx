@@ -56,6 +56,15 @@ export function Inspector({ open, thread, items, onClose, layout, view, connecti
   const [openedTools, setOpenedTools] = useState<string[]>(view === 'launcher' ? [] : [view]);
   const [expanded, setExpanded] = useState(false);
   const [previews, setPreviews] = useState<Array<{ id: string; target: PreviewTarget; request: number }>>([]);
+  const [stopRequest, setStopRequest] = useState<{ id: string; title: string; turnId: string } | null>(null);
+  const stopDialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (!open) setStopRequest(null);
+    else if (stopRequest) stopDialog.current?.showModal();
+  }, [stopRequest, open]);
+  async function closeChat(id: string, turnId?: string) {
+    if (await sideChats.close(id, turnId)) setTab(current => current === id ? 'launcher' : current);
+  }
   const inspectorRef = useRef<HTMLElement>(null);
   useEffect(() => { setTab(view); }, [view]);
   useEffect(() => {
@@ -129,6 +138,18 @@ export function Inspector({ open, thread, items, onClose, layout, view, connecti
             event.preventDefault(); controls[0]?.focus();
           }
         }}>
+        {stopRequest && open && <dialog className="side-stop-dialog" ref={stopDialog}
+          aria-label="关闭运行中的侧边聊天" onClose={() => setStopRequest(null)} onKeyDown={event => event.stopPropagation()}>
+          <strong>「{stopRequest.title}」仍在运行</strong>
+          <p>收起后可继续查看。停止并关闭会中断任务并丢弃这条临时聊天。</p>
+          <div>
+            <button type="button" onClick={() => setStopRequest(null)}>取消</button>
+            <button type="button" onClick={() => { setStopRequest(null); onClose(); }}>收起继续运行</button>
+            <button type="button" onClick={() => {
+              setStopRequest(null); void closeChat(stopRequest.id, stopRequest.turnId);
+            }}>停止并关闭</button>
+          </div>
+        </dialog>}
         <header className="inspector-head">
           <div className="inspector-tabs" role="tablist" aria-label="检查器视图">
             {tabs.map(({ id, label }) => (
@@ -146,8 +167,10 @@ export function Inspector({ open, thread, items, onClose, layout, view, connecti
               {sideChats.chats.some(chat => chat.id === id) && <button type="button" className="inspector-tab-close"
                 aria-label={`关闭${label}`} title={`关闭${label}`}
                 disabled={sideChats.chats.find(chat => chat.id === id)?.closing} onClick={async () => {
-                  const closed = await sideChats.close(id);
-                  if (closed && tab === id) setTab('launcher');
+                  const chat = sideChats.chats.find(chat => chat.id === id);
+                  if (chat?.activeTurnId && !chat.desktop) {
+                    setStopRequest({ id, title: label, turnId: chat.activeTurnId });
+                  } else await closeChat(id);
                 }}><X size={12} /></button>}
               {previews.some(preview => preview.id === id) && <button type="button" className="inspector-tab-close"
                 aria-label={`关闭${label}`} title={`关闭${label}`} onClick={() => {

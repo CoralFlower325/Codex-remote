@@ -100,6 +100,9 @@ export interface ComposerImageAttachment {
   name: string;
   url: string;
   kind?: 'image';
+  status?: 'reading' | 'failed';
+  file?: File;
+  error?: string;
 }
 
 export interface ComposerDocumentAttachment {

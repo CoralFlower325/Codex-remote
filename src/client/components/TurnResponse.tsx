@@ -183,7 +183,7 @@ export function TurnDuration({ timing, active, finalStartedAtMs }: {
     : working && duration < 1000 ? '处理中' : `${working ? '已处理' : '用时'} ${formatWorkDuration(duration)}`;
   const clock = timing ? turnClockTimes(timing) : null;
   return <>
-    <span className="turn-duration">{text}</span>
+    <span className="turn-duration">{working && <span className="activity-dots" aria-hidden="true"><i /><i /><i /></span>}{text}</span>
     {clock?.startMs != null && <span className="turn-clock">开始 {formatTurnClockTime(clock.startMs, now)}
       {clock.endMs != null && <> · 结束 {formatTurnClockTime(clock.endMs, now)}</>}</span>}
   </>;
@@ -202,7 +202,7 @@ export const MessageItem = memo(function MessageItem({ item, showFull = false, s
     const long = displayText.length > 900 && !showFull;
     return (
       <article className={`message message--user${item.optimistic ? ' message--optimistic' : ''}`}
-        data-user-key={itemKey(item)} data-turn-id={item.turnId}
+        data-user-key={itemKey(item)} data-turn-id={item.turnId} data-message-id={item.id}
         data-scroll-anchor={itemKey(item)}>
         <div className="user-message-body">
           {item.optimistic && <div className="user-message-status" role="status">
@@ -241,7 +241,7 @@ export const MessageItem = memo(function MessageItem({ item, showFull = false, s
     if (!displayText && streamingHeartbeat) return null;
     return (
       <article className={`message message--agent${item.phase === 'commentary' ? ' message--commentary' : ''}${quiet ? ' message--automation-quiet' : ''}`}
-        data-scroll-anchor={itemKey(item)}>
+        data-scroll-anchor={itemKey(item)} data-message-id={item.id} data-turn-id={item.turnId}>
         {quiet && <div className="automation-run-label automation-run-label--agent"><CalendarClock size={12} aria-hidden="true" />自动任务 · 无需通知</div>}
         <div className="agent-message-body markdown">
           <MarkdownText text={displayText} assistant />

@@ -1,3 +1,4 @@
+import { uncertainMessage } from './action-intents';
 import { useCallback, useRef, useState, type SetStateAction } from 'react';
 
 export function useErrorNotices() {
@@ -9,6 +10,7 @@ export function useErrorNotices() {
   const sequence = useRef(0);
   const setLastError = useCallback((update: SetStateAction<string | null>) => {
     const message = typeof update === 'function' ? update(latest.current) : update;
+    if (message === uncertainMessage) return; // Rendered per action, including after reload.
     latest.current = message;
     updateLastError(message);
     if (!message) return;

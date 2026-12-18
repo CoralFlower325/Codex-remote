@@ -2,6 +2,12 @@ export interface ReleaseNote { version: string; changes: string[] }
 
 // Public release metadata only; never include host paths or conversation data.
 export const releaseNotes: ReleaseNote[] = [
+  { version: '0.3.7', changes: [
+    '按会话逐条核对未确认的操作。关闭排队会在本轮持续生效；已引导的消息移出队列失败时，只重试移除。',
+    '按项目和目录保留新聊天草稿。图片未就绪时拦截发送，切换聊天保留问答和阅读位置，输入时仍可停止任务。',
+    '回合搜索可连续定位、回到搜索前或查已加载正文。手机返回先收起检查器，停止临时侧聊和放弃未保存的自动任务前会先确认。',
+    '通知解绑异常不再阻止退出登录。重新登录后提示哪些草稿需补回附件或技能。本机管理器 0.3.4 无变更。'
+  ] },
   { version: '0.3.6', changes: [
     '浏览器登录默认有效期改为 15 天；连续 15 天未使用后才会要求重新输入访问密码。',
     '`SESSION_DAYS` 和 `SESSION_IDLE_HOURS` 仍可显式配置，最长均为 30 天。本机管理器 0.3.4 无变更。'

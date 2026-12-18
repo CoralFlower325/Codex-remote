@@ -122,5 +122,22 @@ export async function sendDeviceTestNotification(): Promise<void> {
 
 export async function unlinkDeviceNotifications(): Promise<void> {
   if (!getNotificationCapability().supported) return;
-  await disableDeviceNotifications();
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const cleanup = async () => {
+    const worker = await navigator.serviceWorker.ready;
+    controller.signal.throwIfAborted();
+    const subscription = await worker.pushManager.getSubscription();
+    controller.signal.throwIfAborted();
+    if (!subscription) return;
+    await api('/api/notifications/subscription', { method: 'DELETE', cache: 'no-store', signal: controller.signal,
+      body: JSON.stringify({ endpoint: subscription.endpoint }) });
+    controller.signal.throwIfAborted();
+    if (!await subscription.unsubscribe()) throw new Error('浏览器订阅清理失败。');
+  };
+  try {
+    await Promise.race([cleanup(), new Promise<never>((_, reject) => {
+      timer = setTimeout(() => { controller.abort(); reject(new Error('通知解绑超时。')); }, 2000);
+    })]);
+  } finally { clearTimeout(timer); }
 }

@@ -17,8 +17,8 @@ and operating limits. The [documentation index](README.md) separates these from
 historical evidence. Dated acceptance records retain
 their original scope and do not establish current physical-device performance.
 
-The current published release is Remote **0.3.6** / manager **0.3.4**.
-See the [Remote release](https://github.com/CoralFlower325/Codex-remote/releases/tag/v0.3.6)
+The current published release is Remote **0.3.7** / manager **0.3.4**.
+See the [Remote release](https://github.com/CoralFlower325/Codex-remote/releases/tag/v0.3.7)
 and the [independent manager release](https://github.com/CoralFlower325/Codex-remote/releases/tag/manager-v0.3.4).
 Remote 0.3.6 keeps trusted browser sessions valid for 15 days by default and
 allows 15 days of inactivity before asking for the password again. Explicit

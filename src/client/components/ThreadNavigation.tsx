@@ -1,15 +1,39 @@
-import { List, LoaderCircle, X } from 'lucide-react';
+import { List, LoaderCircle, Search, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { memo, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import type { OutlineTurn } from '../../shared/thread-outline';
+import { visibleMessage } from '../reading-anchor';
+import { loadedMessageMatches } from '../message-search';
+import type { ThreadSession, ReadingTarget } from '../thread-session';
+import type { ThreadItem } from '../types';
 import { itemKey } from '../remote-state';
 
-export interface NavigationTarget {
-  turnId: string;
-  itemId: string;
+// The outline contains short, whitespace-normalized excerpts, not a full
+// Markdown document. Keep native text and navigation identifiers intact.
+function replyExcerpt(text: string): string {
+  const prose = text.replace(/\*\*([^*]+)\*\*/g, '$1').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
+  return /^\|.*\|\s*\|[ :|-]*-{3}/.test(prose)
+    ? prose.replace(/\|\s*:?-{3,}:?\s*/g, '').replace(/\s*\|+\s*/g, ' · ').replace(/^ · | · $/g, '')
+    : prose;
 }
 
+// Start close to the match so the two-line clamp cannot hide a late hit.
+function searchExcerpt(text: string, needle: string) {
+  if (!needle) return text;
+  const start = text.toLowerCase().indexOf(needle);
+  if (start < 0) return text;
+  const end = start + needle.length;
+  return <>{start > 12 ? `…${text.slice(start - 10, start)}` : text.slice(0, start)}
+    <mark>{text.slice(start, end)}</mark>{text.slice(end)}</>;
+}
+
+export type NavigationTarget = ReadingTarget;
+
 interface Props {
+  items?: ThreadItem[];
+  searchState?: ThreadSession['search'] | undefined;
+  outlineLoading?: boolean;
+  partialBody?: boolean;
   turns: OutlineTurn[];
   streamRef: RefObject<HTMLDivElement | null>;
   innerRef: RefObject<HTMLDivElement | null>;
@@ -18,9 +42,10 @@ interface Props {
   onNavigate: (target: NavigationTarget) => void;
 }
 
-export const ThreadNavigation = memo(function ThreadNavigation({ turns, streamRef, innerRef, busy, error, onNavigate }: Props) {
+export const ThreadNavigation = memo(function ThreadNavigation({ turns, streamRef, innerRef, busy, error, onNavigate,
+  items = [], searchState, outlineLoading, partialBody }: Props) {
   const entries = useMemo(() => turns.flatMap(turn => turn.messages.map(message =>
-    ({ ...message, turnId: turn.id, key: itemKey({ id: message.itemId, turnId: turn.id }) }))), [turns]);
+    ({ ...message, reply: replyExcerpt(message.reply), turnId: turn.id, key: itemKey({ id: message.itemId, turnId: turn.id }) }))), [turns]);
   const { byKey, byTurn } = useMemo(() => {
     const byKey = new Map<string, number>();
     const byTurn = new Map<string, string>();
@@ -33,17 +58,29 @@ export const ThreadNavigation = memo(function ThreadNavigation({ turns, streamRe
   const [current, setCurrent] = useState('');
   const [hovered, setHovered] = useState<number | null>(null);
   const [preview, setPreview] = useState<{ index: number; x: number; y: number } | null>(null);
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const [mobileTriggerTarget, setMobileTriggerTarget] = useState<HTMLElement | null>(null);
+  const [indexOpen, setIndexOpen] = useState(false);
+  const [composerSlot, setComposerSlot] = useState<HTMLElement | null>(null);
+  const [query, setQuery] = useState(searchState?.query ?? '');
+  const [body, setBody] = useState(searchState?.body ?? false);
+  const [selected, setSelected] = useState(searchState?.selected ?? '');
+  const [origin, setOrigin] = useState(searchState?.origin ?? null);
+  const partial = outlineLoading || Boolean(error);
+  function changeQuery(text: string) {
+    const anchor = text.trim() ? origin ?? visibleMessage(streamRef.current, innerRef.current) : null;
+    setOrigin(anchor);
+    setQuery(text);
+    setSelected('');
+    if (searchState) Object.assign(searchState, { query: text, origin: anchor, selected: '' });
+  }
   const railRef = useRef<HTMLDivElement>(null);
-  const mobileRef = useRef<HTMLDialogElement>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const buttonsRef = useRef<Array<HTMLButtonElement | null>>([]);
   const activeButtonRef = useRef<HTMLButtonElement | null>(null);
   const previewId = useId();
 
   useEffect(() => {
-    setMobileTriggerTarget(streamRef.current?.closest('.thread-screen')
+    setComposerSlot(streamRef.current?.closest('.thread-screen')
       ?.querySelector<HTMLElement>('[data-thread-navigation-slot]') ?? null);
   }, []);
 
@@ -118,16 +155,18 @@ export const ThreadNavigation = memo(function ThreadNavigation({ turns, streamRe
   }, [current, byKey]);
 
   useEffect(() => {
-    if (!mobileOpen) { mobileRef.current?.close(); return; }
-    mobileRef.current?.showModal();
+    if (!indexOpen) { dialogRef.current?.close(); return; }
+    dialogRef.current?.showModal();
     // Keep the first control from receiving an opening-time focus ring.
     // Keyboard navigation still gives each button its normal visible focus.
-    mobileRef.current?.focus({ preventScroll: true });
+    if (query && !window.matchMedia('(pointer: coarse)').matches) {
+      dialogRef.current?.querySelector('input')?.focus({ preventScroll: true });
+    } else dialogRef.current?.focus({ preventScroll: true });
     const frame = requestAnimationFrame(() => {
-      mobileRef.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'center' });
+      dialogRef.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'center' });
     });
     return () => cancelAnimationFrame(frame);
-  }, [mobileOpen]);
+  }, [indexOpen]);
 
   const showPreview = (index: number, button: HTMLButtonElement) => {
     const rect = button.getBoundingClientRect();
@@ -139,7 +178,7 @@ export const ThreadNavigation = memo(function ThreadNavigation({ turns, streamRe
     if (!entry) return;
     setPreview(null);
     setHovered(null);
-    setMobileOpen(false);
+    setIndexOpen(false);
     onNavigate(entry);
   };
   // Current location changes on every few scroll frames. Keep the rail mounted;
@@ -148,7 +187,7 @@ export const ThreadNavigation = memo(function ThreadNavigation({ turns, streamRe
     ref={node => { buttonsRef.current[index] = node; }} data-key={entry.key}
     className="thread-navigation-mark"
     style={{ '--mark-width': hovered === null ? undefined : `${Math.max(8, 32 - Math.abs(index - hovered) * 7)}px` } as React.CSSProperties}
-    aria-label={`第 ${index + 1} 轮：${entry.prompt.slice(0, 80)}`}
+    aria-label={`${partial ? '已加载的回合' : `第 ${index + 1} 轮`}：${entry.prompt.slice(0, 80)}`}
     tabIndex={index === 0 ? 0 : -1}
     aria-describedby={preview?.index === index ? previewId : undefined}
     onMouseEnter={event => showPreview(index, event.currentTarget)}
@@ -160,8 +199,30 @@ export const ThreadNavigation = memo(function ThreadNavigation({ turns, streamRe
       const next = event.key === 'ArrowDown' ? index + 1 : event.key === 'ArrowUp' ? index - 1
         : event.key === 'Home' ? 0 : event.key === 'End' ? entries.length - 1 : null;
       if (next !== null) { event.preventDefault(); buttonsRef.current[Math.max(0, Math.min(entries.length - 1, next))]?.focus(); }
-    }}><span /></button>), [entries, hovered, preview?.index, previewId, onNavigate]);
-  if (!entries.length) return null;
+    }}><span /></button>), [entries, hovered, preview?.index, previewId, onNavigate, partial]);
+  const needle = query.trim().toLowerCase();
+  const matches = useMemo(() => {
+    if (!indexOpen) return [];
+    if (needle && body) return loadedMessageMatches(items, needle);
+    return entries.flatMap((entry, index) =>
+      !needle || entry.prompt.toLowerCase().includes(needle) || entry.reply.toLowerCase().includes(needle)
+        ? [{ entry, index }] : []);
+  }, [entries, indexOpen, needle, body, items]);
+  const at = needle && selected ? matches.findIndex(({ entry }) => entry.key === selected) : -1;
+  function choose(index: number) {
+    const match = matches[index];
+    if (!match) return;
+    if (needle) {
+      setSelected(match.entry.key);
+      if (searchState) searchState.selected = match.entry.key;
+    }
+    setIndexOpen(false);
+    onNavigate(match.entry);
+  }
+  function step(direction: number) {
+    choose(at < 0 ? direction > 0 ? 0 : matches.length - 1 : (at + direction + matches.length) % matches.length);
+  }
+  if (!entries.length && (!searchState || !items.length)) return null;
   const previewEntry = preview ? entries[preview.index] : null;
   return <>
     <nav className="thread-navigation" aria-label="对话回合" aria-busy={busy}>
@@ -173,33 +234,74 @@ export const ThreadNavigation = memo(function ThreadNavigation({ turns, streamRe
     </nav>
     {previewEntry && preview && createPortal(<div id={previewId} role="tooltip" className="thread-navigation-preview"
       style={{ left: preview.x, top: preview.y }}>
+      <div className="navigation-position">{!partial && `第 ${preview.index + 1} 轮 · `}已加载 {entries.length} 轮</div>
       <div className="navigation-prompt">{previewEntry.prompt}</div>
       {previewEntry.reply && <div className="navigation-reply">{previewEntry.reply}</div>}
     </div>, document.body)}
     {(() => {
       const trigger = <button type="button" ref={triggerRef}
-        className={`thread-navigation-mobile icon-button composer-circle-button${mobileTriggerTarget ? ' thread-navigation-mobile--composer' : ''}`}
-        aria-label="对话回合" aria-haspopup="dialog" aria-expanded={mobileOpen}
-        onClick={() => setMobileOpen(true)}>
+        className={`thread-navigation-mobile icon-button composer-circle-button${composerSlot ? ' thread-navigation-mobile--composer' : ''}`}
+        aria-label="对话回合" title="浏览与搜索对话回合" aria-haspopup="dialog" aria-expanded={indexOpen}
+        onClick={() => setIndexOpen(true)}>
         {busy ? <LoaderCircle size={17} className="spin" /> : <List size={18} />}
       </button>;
-      return mobileTriggerTarget ? createPortal(trigger, mobileTriggerTarget) : trigger;
+      return composerSlot ? createPortal(trigger, composerSlot) : trigger;
     })()}
-    <dialog ref={mobileRef} className="thread-navigation-dialog" aria-label="对话回合" tabIndex={-1}
-      onCancel={() => setMobileOpen(false)}
-      onClose={() => { setMobileOpen(false); triggerRef.current?.focus(); }}
-      onClick={event => { if (event.target === event.currentTarget) setMobileOpen(false); }}>
-      <div className="navigation-dialog-header"><span>对话回合</span>
-        <button type="button" className="icon-button navigation-dialog-close" aria-label="关闭" onClick={() => setMobileOpen(false)}><X size={18} /></button>
+    <dialog ref={dialogRef} className="thread-navigation-dialog" aria-label="对话回合" tabIndex={-1}
+      onCancel={() => setIndexOpen(false)}
+      onClose={() => { setIndexOpen(false); triggerRef.current?.focus({ preventScroll: true }); }}
+      onClick={event => { if (event.target === event.currentTarget) setIndexOpen(false); }}>
+      <div className="navigation-dialog-header"><strong>对话回合</strong>
+        <span className="navigation-position" role="status">
+          {needle ? `${at >= 0 ? `${at + 1} / ` : '匹配 '}${matches.length} ${body ? '条' : '轮'}` : `已加载 ${entries.length} 轮`}
+        </span>
+        <button type="button" className="icon-button navigation-dialog-close" aria-label="关闭" onClick={() => setIndexOpen(false)}><X size={18} /></button>
       </div>
+      <label className="navigation-search">
+        <Search size={16} aria-hidden="true" />
+        <input type="search" value={query} onChange={event => changeQuery(event.target.value)}
+          onKeyDown={event => {
+            if (event.nativeEvent.isComposing) return;
+            // Native search fields clear on Escape before the dialog can dismiss.
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              event.stopPropagation();
+              setIndexOpen(false);
+              return;
+            }
+            if (!needle || event.key !== 'Enter' || !matches.length) return;
+            event.preventDefault();
+            event.stopPropagation();
+            step(event.shiftKey ? -1 : 1);
+          }}
+          aria-label={body ? "搜索已加载正文" : "搜索回合摘要"} placeholder={body ? "搜索已加载正文" : "搜索提问或回答摘要"} />
+      </label>
+      <div className="navigation-controls">
+        <button type="button" aria-label="搜索已加载正文模式" aria-pressed={body} onClick={() => {
+          setBody(!body); setSelected('');
+          if (searchState) Object.assign(searchState, { body: !body, selected: '' });
+        }}>{body ? '切回摘要' : '查已加载正文'}</button>
+        {needle && <>
+          <button type="button" disabled={!matches.length} onClick={() => step(-1)}>上一个</button>
+          <button type="button" disabled={!matches.length} onClick={() => step(1)}>下一个</button>
+          <button type="button" onClick={() => changeQuery('')}>清除</button>
+          {origin && <button type="button" onClick={() => { setIndexOpen(false); onNavigate(origin); }}>回到搜索前</button>}
+        </>}
+      </div>
+      {body ? <p className="navigation-scope" role="status">{partialBody ? '仅搜索已加载的提问和回答，未覆盖全部历史。' : '搜索当前会话已加载的提问和回答。'}</p>
+        : outlineLoading && <p className="navigation-scope" role="status">正在加载回合摘要，已载入 {entries.length} 轮，结果还不完整。</p>}
       {error && <p className="navigation-error" role="status">部分回合未能加载，请重新打开会话。</p>}
-      <div className="navigation-dialog-list">{mobileOpen && entries.map((entry, index) =>
-        <button type="button" key={entry.key} aria-current={entry.key === current ? 'location' : undefined}
-          onClick={() => navigate(index)}>
-          <span className="navigation-index">{index + 1}</span>
-          <span><span className="navigation-prompt">{entry.prompt}</span>
-            {entry.reply && <span className="navigation-reply">{entry.reply}</span>}</span>
+      <div className="navigation-dialog-list" key={`${body}:${needle}`}>{matches.map(({ entry, index }, position) =>
+        <button type="button" key={entry.key} aria-current={entry.key === (at >= 0 ? selected : current) ? 'location' : undefined}
+          onClick={() => choose(position)}>
+          <span className="navigation-index">{index < 0 || partial ? "·" : index + 1}</span>
+          <span><span className="navigation-prompt">{searchExcerpt(entry.prompt, needle)}</span>
+            {entry.reply && <span className="navigation-reply">{searchExcerpt(entry.reply, needle)}</span>}</span>
         </button>)}</div>
+      {needle && !matches.length && <p role="status" className="navigation-empty">
+        {body ? '已加载的正文中没有匹配。' : outlineLoading ? '正在搜索更早的回合…' :
+          error ? '已加载的摘要中暂未找到匹配。' : '摘要中没有匹配。可继续查已加载正文。'}
+      </p>}
     </dialog>
   </>;
 });

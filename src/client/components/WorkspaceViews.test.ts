@@ -1,5 +1,6 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { createThreadSession } from '../thread-session';
 import { describe, expect, it } from 'vitest';
 
 import { HomeView } from './HomeView';
@@ -102,6 +103,7 @@ describe('extracted workspace views', () => {
 
   it('keeps the thread composer and accessibility shell after extraction', () => {
     const html = renderToStaticMarkup(createElement(ThreadScreen, {
+      session: createThreadSession(),
       connection,
       directory: { models: [], showArchived: false },
       permissions: { permissionProfiles: [] },
