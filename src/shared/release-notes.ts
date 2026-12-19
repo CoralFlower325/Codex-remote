@@ -2,6 +2,11 @@ export interface ReleaseNote { version: string; changes: string[] }
 
 // Public release metadata only; never include host paths or conversation data.
 export const releaseNotes: ReleaseNote[] = [
+  { version: '0.3.8', changes: [
+    '侧栏项目间的额外留白从 14 像素减至 4 像素，保留手机上的点击区域。',
+    '修复手机右滑打开侧栏后任务菜单遮挡列表的问题。列表还在滚动时，轻点侧栏外也能关闭。',
+    '输入区只保留一个操作键。任务运行时，空输入显示停止，有内容时切换为发送或引导。本机管理器 0.3.4 无变更。'
+  ] },
   { version: '0.3.7', changes: [
     '模型、推理强度和速度可以分别设置。支持的模型可选快速 Fast，也可选标准或跟随桌面。速度菜单分开显示所选设置和桌面回报。',
     '待办按审批、提问、待发和目标切换，支持展开详情。断连后先重新核对审批；手机顶栏与任务列表更紧凑，发送失败留在原会话。',

@@ -13,7 +13,7 @@ subsequent native reads without duplicates, preserving message content and time
 anchors. See [native history ordering](native-history-order.md).
 Scrolling up prepares earlier messages without moving the conversation under your finger. Short transitions on chat, page and menu changes respect the system’s reduced motion setting.
 
-Remote 0.3.7 pairs with manager 0.3.4. See [downloads and updates](update-downloads.md)
+Remote 0.3.8 pairs with manager 0.3.4. See [downloads and updates](update-downloads.md)
 for the separately released runtime and manager installers. Version 0.3.0 was withdrawn because its
 global CLI adapter could break Codex Desktop startup. Manager self-update remains
 paused; see [the 0.2.0AU checkpoint](manager-self-update-checkpoints.md).
@@ -79,7 +79,7 @@ Detailed setup, everyday controls and operating limits. Screenshots use syntheti
 
 The manager checks each public origin separately. Enable automatic repair for the selected installation to recheck repeated failures and recover managed services while the manager is running. A single timeout does not trigger a restart. An explicit stop is respected.
 
-Remote 0.3.7 verifies the connection by reading a page of chats and rechecks it while idle. Upgrade the backend separately; older hosts report transport only. Open Remote prefers a verified alternate if the primary fails. Probes originate from this host, not your phone. Confirmed repair targets failed managed components and can launch a missing Desktop. It never automatically closes a running Desktop. On macOS external Cloudflare services still require separate selection and confirmation and are excluded from ordinary start and stop.
+Remote 0.3.8 verifies the connection by reading a page of chats and rechecks it while idle. Upgrade the backend separately; older hosts report transport only. Open Remote prefers a verified alternate if the primary fails. Probes originate from this host, not your phone. Confirmed repair targets failed managed components and can launch a missing Desktop. It never automatically closes a running Desktop. On macOS external Cloudflare services still require separate selection and confirmation and are excluded from ordinary start and stop.
 
 ## Requirements
 
@@ -448,7 +448,7 @@ Mobile attachment and conversation-index buttons use 24px; model controls remain
 
 On phones, the conversation-index sheet uses the composer corner radius and a smaller close glyph within a 44px touch target. Opening focuses the sheet rather than highlighting its close button; keyboard navigation remains available. The phone composer index button keeps the input background and omits its touch/focus ring, using a darker glyph for keyboard focus. Desktop trigger backgrounds and focus outlines are preserved. The sidebar running indicator rotates an independent HTML layer instead of the SVG. Physical iOS Home Screen animation acceptance is still required.
 
-On phones, swipe right from the leftmost 28 CSS pixels to open the conversation sidebar. Swipe left on the open sidebar or its backdrop to close it. A deliberate horizontal swipe travels at least 56 CSS pixels; vertical scrolling, input fields, text selection, and dialogs are excluded. Gesture logic and touch-event handling have automated coverage; physical iOS Safari/PWA gesture acceptance is separate, including browser-reserved history gestures.
+On phones, swipe right from the leftmost 28 CSS pixels to open the conversation sidebar. Swipe left on the sidebar or its backdrop, or tap the backdrop to close it. Opening the sidebar dismisses the task menu. A rename in progress keeps the gesture with the editor. A deliberate horizontal swipe travels at least 56 CSS pixels; vertical scrolling, input fields, text selection, and dialogs are excluded. Gesture logic and touch-event handling have automated coverage; physical iOS Safari/PWA gesture acceptance is separate, including browser-reserved history gestures.
 
 Use **Settings → Refresh version → Check and update** to check uncached server metadata against the loaded page's version and build. An already current page stays open without refreshing. When an update exists, review its release summary and confirm **Update to ...**. Remote downloads the full public shell, verifies the new controller, then reloads and displays the completed update summary. Failures allow retry without removing login state, main-chat text drafts or push subscriptions. A successful update clears temporary side chats; main-chat ready document references, skills and bounded image data survive in tab-scoped storage for up to 24 hours, with explicit warnings for omitted or unfinished content. Existing tabs keep their old public assets during manual activation; a later natural activation cleans obsolete app caches. Older installed shells can open **`/update.html` in the same browser or installed web app**. This independent recovery page and `/version.json` bypass the installed shell cache; a current recovery check offers a return link without navigating automatically. Updates require network access; physical iOS Safari/PWA acceptance remains separate.
 
@@ -464,7 +464,7 @@ current-version checks never refresh. Main-chat text survives, while unsent
 images, skills and temporary chats clear on refresh. It updates Remote, leaving
 the manager at its own version. A missing task keeps its ID and offers an explicit
 status retry without resubmitting installation. A separate update check can observe
-the host's current task. Remote 0.3.7 prefers the project-owned distribution,
+the host's current task. Remote 0.3.8 prefers the project-owned distribution,
 then official GitHub; manager 0.3.4 downloads from its independent GitHub Release.
 Metadata allows 15 seconds per source; each
 asset attempt allows 30 seconds for headers, 60 seconds without body data and
@@ -835,7 +835,7 @@ Commands call the owning App Server or open the corresponding UI. A failed comma
 ### Drafts, recovery and search
 
 - New chats keep separate drafts by project and root. Refresh verifies the original directory. If it is unavailable, choose again. Leave the draft behind or explicitly move it to an empty destination. Image reads block sending until ready; retry or remove failed files. Goal and drawing prefixes preserve the text; Escape removes the prefix.
-- A separate Stop action remains available with a draft. Switching chats preserves the current turn's queue choice, deferred plan mode, pending answers and reading position in this workspace. If steering succeeds but removal fails, only removal can be retried. Check uncertain operations individually by chat, action and time. Releasing one does not resend anything.
+- Switching chats preserves the current turn's queue choice, deferred plan mode, pending answers and reading position in this workspace. If steering succeeds but removal fails, only removal can be retried. Check uncertain operations individually by chat, action and time. Releasing one does not resend anything.
 - The conversation index first searches summaries and indicates partial coverage while loading. Switch to loaded prompts and replies to search beyond excerpts without fetching all history. Reopen to step through results, clear the search or return to the original position. Mobile Back closes the inspector first. Closing sidebar search clears the filter; collapsing filtered groups leaves normal preferences intact.
 - Discarding unsaved automation changes requires confirmation. Logout or authentication expiry removes attachments and skills; the same tab keeps main-chat text and flags drafts needing context restored.
 

@@ -98,7 +98,7 @@ export function Sidebar({
   useEffect(() => {
     if (layout !== 'mobile' || !open) return;
     const previous = document.activeElement as HTMLElement | null;
-    sidebarRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
+    sidebarRef.current?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
     return () => previous?.focus({ preventScroll: true });
   }, [layout, open]);
   useEffect(() => {

@@ -119,6 +119,14 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
     try { return localStorage.getItem('summary-panel-pinned') === 'true'; } catch { return false; }
   });
   const [summaryOverlayOpen, setSummaryOverlayOpen] = useState(false);
+  const changeMobileSidebar = useCallback((open: boolean) => {
+    if (open) {
+      setTaskMenuOpen(false);
+      setInspectorOpen(false);
+      setSummaryOverlayOpen(false);
+    }
+    setSidebarOpen(open);
+  }, []);
   useEffect(() => {
     if (!sideChats.adoptionRequest) return;
     setSideChatRequest({
@@ -313,7 +321,7 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
       }
       if (event.altKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'b') {
         event.preventDefault();
-        if (layout === 'mobile') setSidebarOpen((value) => !value);
+        if (layout === 'mobile') changeMobileSidebar(!sidebarOpen);
         else setSidebarCollapsed((value) => !value);
       }
       if (event.altKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'j') {
@@ -326,7 +334,7 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
     };
     window.addEventListener('keydown', handleShortcut);
     return () => window.removeEventListener('keydown', handleShortcut);
-  }, [layout, taskMenuOpen, remote.showArchived, remote.closeThread, remote.toggleArchived]);
+  }, [layout, taskMenuOpen, sidebarOpen, changeMobileSidebar, remote.showArchived, remote.closeThread, remote.toggleArchived]);
 
   const showError = useCallback((error: unknown) => {
     remote.setLastError(error instanceof Error ? error.message : String(error));
@@ -551,7 +559,7 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
     <SubagentsContext.Provider value={subagentsContext}>
     <PreviewLinks cwd={permissionCwd ?? ''} onOpen={openPreview}>
     <WorkspacePanels layout={layout} sidebarCollapsed={sidebarCollapsed} sidebarOpen={sidebarOpen}
-      onSidebarOpenChange={setSidebarOpen} inspectorOpen={inspectorOpen}>
+      onSidebarOpenChange={changeMobileSidebar} inspectorOpen={inspectorOpen}>
       <Sidebar
         remote={remote}
         activeThreadCwd={activeThread?.cwd}
@@ -580,8 +588,9 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
               <button
                 type="button"
                 className="icon-button"
-              onClick={() => setSidebarOpen((value) => !value)}
-              title="打开任务列表"
+                onClick={() => changeMobileSidebar(!sidebarOpen)}
+                aria-expanded={sidebarOpen} aria-controls="workspace-sidebar"
+                title="打开任务列表"
                 aria-label="打开任务列表"
               >
                 <Menu size={18} />
@@ -591,7 +600,7 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
               <button
                 type="button"
                 className="workspace-title" ref={titleTrigger} aria-expanded={taskMenuOpen}
-                onClick={() => { setTaskMenuOpen((value) => !value); setRenameDraft(null); }}
+                onClick={() => { setSidebarOpen(false); setTaskMenuOpen((value) => !value); setRenameDraft(null); }}
                 aria-label={`任务操作：${title}`}
                 title={activeThread.cwd}
               >
@@ -606,7 +615,7 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
             {activeThread && (
               <div className="task-menu-anchor">
                 <button type="button" className="icon-button" aria-label="任务操作" title="任务操作"
-                  aria-expanded={taskMenuOpen} onClick={() => { setTaskMenuOpen((value) => !value); setRenameDraft(null); }}>
+                  aria-expanded={taskMenuOpen} onClick={() => { setSidebarOpen(false); setTaskMenuOpen((value) => !value); setRenameDraft(null); }}>
                   <MoreHorizontal size={19} />
                 </button>
                 {taskMenuOpen && (
@@ -651,6 +660,7 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
             {activeThread && <button type="button" className="icon-button" aria-label="切换摘要面板固定状态"
               title="切换摘要面板固定状态" aria-pressed={summaryOpen} aria-haspopup={!summaryInline ? 'dialog' : undefined}
               onClick={event => {
+                setSidebarOpen(false);
                 event.currentTarget.focus({ preventScroll: true });
                 setInspectorOpen(false);
                 if (summaryInline) {
@@ -663,6 +673,7 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
               type="button"
               className={`icon-button${inspectorOpen && inspectorTab !== 'files' ? ' is-active' : ''}`}
               onClick={() => {
+                setSidebarOpen(false);
                 const next = toggleInspectorLauncher(inspectorOpen && inspectorTab === 'launcher', inspectorView);
                 setToolRequest(n => n + 1);
                 setInspectorView(next.view);

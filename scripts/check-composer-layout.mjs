@@ -385,7 +385,7 @@ try {
       const emptyLayout = await toolbarGeometry(composer);
       await input.fill('Layout-only steering draft');
       await composer.locator('.composer-send').waitFor();
-      assert.equal(await composer.locator('.composer-stop').count(), 0);
+      assert.equal(await composer.locator('..').getByRole('button', { name: '停止任务', exact: true }).count(), 0);
       assert.equal(await composer.getByRole('button', { name: /听写/ }).count(), 0);
       const contentLayout = await toolbarGeometry(composer);
       assert.equal(contentLayout.controls.filter(control =>
@@ -629,8 +629,7 @@ try {
     assert.equal(submissions.length, 2);
     assert.equal(await input.inputValue(), 'Retry draft');
     assert.equal(await page.locator('.composer-image').count(), 4);
-    // A busy turn must remain stoppable while its next text/image/skill draft
-    // is retained. Exercise the real controls without issuing model requests.
+    // Check the whole draft area: a second Stop above the toolbar is also a regression.
     const chooseSkill = async composer => {
       await composer.locator('textarea').fill('/synthetic-stop');
       await page.getByRole('option').filter({ hasText: '/synthetic-stop' }).click();
@@ -638,7 +637,7 @@ try {
     };
     const activeActionGeometry = async composer => {
       await composer.locator('.composer-send').waitFor();
-      assert.equal(await composer.locator('.composer-stop').count(), 0);
+      assert.equal(await composer.locator('..').getByRole('button', { name: '停止任务', exact: true }).count(), 0);
       assert.equal(await composer.getByRole('button', { name: /听写/ }).count(), 0);
       const value = await toolbarGeometry(composer);
       assert.equal(value.controls.filter(control =>
@@ -664,8 +663,7 @@ try {
     await mainComposer.locator('.composer-stop').waitFor({ state: 'detached' });
     assert.deepEqual(actions.slice(mainActionCount).map(action => action.method), ['turn/interrupt']);
     assert.deepEqual(actions.at(-1).params, { threadId: 'a', turnId: 'stop-with-draft' });
-    // A temporary side chat steers directly while active. Stopping must retain
-    // its own draft and never enqueue, start or steer that draft.
+    // A temporary side chat also switches from stop to a single steering action.
     await page.getByRole('button', { name: '\u6253\u5f00\u5de5\u5177', exact: true }).click();
     await page.locator('.inspector-launcher').getByRole('button', { name: '侧边聊天', exact: true }).click();
     const sideComposer = page.locator('.side-chat-view .composer');

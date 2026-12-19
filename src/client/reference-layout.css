@@ -78,7 +78,6 @@ svg { stroke-width: 1.8; }
 .sidebar-project-row:focus-visible .sidebar-project-chevron,
 .sidebar-project-row[aria-expanded="false"] .sidebar-project-chevron { opacity: .65; }
 .sidebar-project-row[aria-expanded="true"] .sidebar-project-chevron { transform: rotate(90deg); }
-.project-group + .project-group { margin-top: 14px; }
 .project-group .thread-row, .thread-row { position: relative; display: flex; width: 100%; min-height: 30px; align-items: center; margin: 0; border-radius: 10px; padding: 0 8px 0 32px; color: var(--muted); }
 .thread-row-title { font-size: 14px; line-height: 20px; font-weight: 400; }
 .thread-state { position: absolute; left: 10px; }

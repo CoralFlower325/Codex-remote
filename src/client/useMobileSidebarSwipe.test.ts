@@ -12,6 +12,7 @@ class Surface {
   excluded = false;
   inspector = false;
   inSidebar = false;
+  backdrop = false;
   selection = '';
   modal = false;
   ownerDocument = {
@@ -19,6 +20,7 @@ class Surface {
     getSelection: () => this.selection
   };
   closest(selector: string) {
+    if (this.backdrop && selector.includes('.mobile-backdrop')) return this;
     if (this.inspector && selector.includes('.inspector')) return this;
     return (selector.includes('#workspace-sidebar') ? this.inSidebar : this.excluded) ? this : null;
   }
@@ -86,6 +88,34 @@ describe('mobile sidebar touch integration', () => {
     root.emit('touchstart');
     root.emit('touchend');
     expect(root.emit('click').preventDefault).not.toHaveBeenCalled();
+  });
+
+  it('dismisses on a backdrop tap without a click during momentum, but never on a drag or cancelled tap', () => {
+    const root = new Surface();
+    root.backdrop = true;
+    const change = mount(root, true, true);
+    root.emit('touchstart', 320);
+    root.emit('touchmove', 321, 170);
+    root.emit('touchend', 320);
+    root.emit('touchstart', 320);
+    root.emit('touchcancel');
+    root.emit('touchend', 320);
+    expect(change).not.toHaveBeenCalled();
+    root.emit('touchstart', 320);
+    expect(root.emit('touchend', 322).preventDefault).toHaveBeenCalled();
+    expect(change).toHaveBeenCalledExactlyOnceWith(false);
+    expect(root.emit('click').preventDefault).toHaveBeenCalled();
+    expect(root.emit('click').preventDefault).not.toHaveBeenCalled();
+  });
+
+  it('abandons an opening swipe when a modal takes over before release', () => {
+    const root = new Surface();
+    const change = mount(root);
+    root.emit('touchstart');
+    root.emit('touchmove', 90);
+    root.modal = true;
+    root.emit('touchend', 105);
+    expect(change).not.toHaveBeenCalled();
   });
 
   it('leaves vertical scrolling and ordinary taps available', () => {
