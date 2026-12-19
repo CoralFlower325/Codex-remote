@@ -130,6 +130,7 @@ if (process.argv.includes('--serve')) {
       await picker.selectOption(roots[1]);
       await page.waitForFunction(root => document.querySelector('.workspace-path')?.textContent === root, roots[1]);
       assert(actions.some(a => a.method === 'thread/settings/update' && a.params.cwd === roots[1]));
+      if (await page.locator('.app-shell[data-layout="mobile"]').count()) await page.getByRole('button', { name: '打开工具', exact: true }).click();
       await page.getByRole('button', { name: '\u7ec8\u7aef', exact: true }).click();
       await page.waitForFunction(() => document.querySelector('.terminal-directory')?.textContent?.includes('\u5f53\u524d\u76ee\u5f55'));
       assert((await page.locator('.terminal-directory').textContent()).includes(roots[1]));
@@ -143,7 +144,8 @@ if (process.argv.includes('--serve')) {
         await page.waitForFunction(root => document.querySelector('.terminal-directory')?.textContent?.includes(root), roots[0]);
         assert.equal(await picker.inputValue(), roots[1]);
         await page.getByRole('button', { name: '\u9690\u85cf\u7ec8\u7aef', exact: true }).click();
-        await page.getByRole('button', { name: '\u7ec8\u7aef', exact: true }).click();
+        if (await page.locator('.app-shell[data-layout="mobile"]').count()) await page.getByRole('button', { name: '打开工具', exact: true }).click();
+      await page.getByRole('button', { name: '\u7ec8\u7aef', exact: true }).click();
         await page.waitForFunction(root => document.querySelector('.terminal-directory')?.textContent?.includes(root), roots[0]);
         await page.waitForFunction(() => document.querySelectorAll('.terminal-tabs [role="tab"]').length > 0);
         const previousTabs = await page.locator('.terminal-tabs [role="tab"]').count();
@@ -161,7 +163,8 @@ if (process.argv.includes('--serve')) {
         await page.locator('.terminal-tabs [role="tab"]').last().click();
         await page.waitForFunction(root => document.querySelector('.terminal-directory')?.textContent?.includes(root), roots[1]);
         await page.getByRole('button', { name: '\u9690\u85cf\u7ec8\u7aef', exact: true }).click();
-        await page.getByRole('button', { name: '\u7ec8\u7aef', exact: true }).click();
+        if (await page.locator('.app-shell[data-layout="mobile"]').count()) await page.getByRole('button', { name: '打开工具', exact: true }).click();
+      await page.getByRole('button', { name: '\u7ec8\u7aef', exact: true }).click();
         await page.waitForFunction(root => document.querySelector('.terminal-directory')?.textContent?.includes(root), roots[1]);
         await page.waitForFunction(count => document.querySelectorAll('.terminal-tabs [role="tab"]').length === count, previousTabs + 1);
         assert.equal(await page.locator('.terminal-tabs [role="tab"]').count(), previousTabs + 1);
@@ -187,7 +190,8 @@ if (process.argv.includes('--serve')) {
       assert.equal(raw.status(), 200);
       assert((await raw.text()).includes('PR #7'));
       await page.keyboard.press('Escape');
-      await page.getByRole('button', { name: '\u4efb\u52a1\u68c0\u67e5\u5668', exact: true }).click();
+      if (await page.locator('.app-shell[data-layout="mobile"]').count()) await page.getByRole('button', { name: '打开工具', exact: true }).click();
+      await page.getByRole('button', { name: '\u5de5\u4f5c\u76ee\u5f55', exact: true }).click();
       const pathRow = page.locator('.inspector-path-row').filter({ has: page.getByRole('link') });
       await pathRow.waitFor();
       const pathText = pathRow.locator('.path-text');
@@ -218,6 +222,7 @@ if (process.argv.includes('--serve')) {
       await page.keyboard.press('Escape');
       await page.keyboard.press('Alt+n');
       await page.locator('.home-view').waitFor();
+      if (await page.locator('.app-shell[data-layout="mobile"]').count()) await page.getByRole('button', { name: '打开工具', exact: true }).click();
       await page.getByRole('button', { name: '\u7ec8\u7aef', exact: true }).click();
       await page.locator('.terminal-directory-notice').filter({ hasText: '\u5df2\u56de\u9000' }).waitFor();
       await page.getByRole('button', { name: '\u9009\u62e9\u9879\u76ee', exact: true }).click();

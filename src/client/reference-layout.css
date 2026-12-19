@@ -550,3 +550,13 @@ svg { stroke-width: 1.8; }
 .thread-navigation-mobile { -webkit-tap-highlight-color: transparent; }
 .thread-navigation-mobile:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; color: var(--ink); }
 .composer-turn-slot .thread-navigation-mobile--composer { background: transparent; }
+
+.composer-setting .composer-fast {
+  flex: none;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+.composer-popover .model-list > .model-submenu-button { margin-top: 0; border-top: 0; }
+.composer-popover .model-submenu-button > :first-child, .composer-popover .model-submenu-button > svg { flex: none; }
+.composer-setting .composer-effort { max-width: 90px; }

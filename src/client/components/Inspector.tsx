@@ -31,6 +31,9 @@ const FilePreview = lazy(() => import('./FilePreview'));
 
 interface InspectorProps {
   open: boolean;
+  toolRequest?: number;
+  onTerminal?: () => void;
+  onTabChange?: (tab: string) => void;
   thread: Thread | null;
   items: ThreadItem[];
   onClose: () => void;
@@ -49,7 +52,7 @@ interface InspectorProps {
   sideChats: SideChatsController;
 }
 
-export function Inspector({ open, thread, items, onClose, layout, view, connection, directory, attention, actions,
+export function Inspector({ open, toolRequest, onTerminal, onTabChange, thread, items, onClose, layout, view, connection, directory, attention, actions,
   sideChatRequest, previewRequest, cwd,
   subagentChats, subagentRequest, sideChats }: InspectorProps) {
   const [tab, setTab] = useState<string>(view);
@@ -66,7 +69,8 @@ export function Inspector({ open, thread, items, onClose, layout, view, connecti
     if (await sideChats.close(id, turnId)) setTab(current => current === id ? 'launcher' : current);
   }
   const inspectorRef = useRef<HTMLElement>(null);
-  useEffect(() => { setTab(view); }, [view]);
+  useEffect(() => { setTab(view); }, [view, toolRequest]);
+  useEffect(() => { onTabChange?.(tab); }, [tab, onTabChange]);
   useEffect(() => {
     if (!['changes', 'activity', 'files', 'agents'].includes(tab)) return;
     setOpenedTools(current => current.includes(tab) ? current : [...current, tab]);
@@ -115,7 +119,7 @@ export function Inspector({ open, thread, items, onClose, layout, view, connecti
     ...(tab === 'launcher' ? [{ id: 'launcher', label: '新标签页' }] : []),
     ...(tab === 'changes' || openedTools.includes('changes') || changedPaths.length ? [{ id: 'changes', label: `审阅 ${changedPaths.length}` }] : []),
     ...(tab === 'activity' || openedTools.includes('activity') ? [{ id: 'activity' as const, label: '命令记录' }] : []),
-    ...(tab === 'files' || openedTools.includes('files') ? [{ id: 'files' as const, label: '文件' }] : []),
+    ...(tab === 'files' || openedTools.includes('files') ? [{ id: 'files' as const, label: '工作目录' }] : []),
     ...(tab === 'agents' || openedTools.includes('agents') || subagentChats.directory.length || items.some(item =>
       item.type === 'subAgentActivity' || item.type === 'collabAgentToolCall' && item.receiverThreadIds.length > 0)
       ? [{ id: 'agents', label: '子智能体' }] : []),
@@ -197,11 +201,12 @@ export function Inspector({ open, thread, items, onClose, layout, view, connecti
           subagentChats.chats.some(chat => `agent-${chat.id}` === tab)} className="inspector-body"
           id="inspector-content" role="tabpanel" aria-labelledby={`inspector-tab-${tab}`}>
           {tab === 'launcher' ? <div className="inspector-launcher">
+            {layout === 'mobile' && onTerminal && <button type="button" onClick={onTerminal}><TerminalSquare size={16} />终端</button>}
             <button type="button" onClick={() => addSideChat()}><MessageCirclePlus size={16} />侧边聊天</button>
             <button type="button" onClick={() => setTab('agents')}><Bot size={16} />子智能体</button>
             <button type="button" onClick={() => setTab('changes')}><FileCode2 size={16} />审阅</button>
             <button type="button" onClick={() => setTab('activity')}><TerminalSquare size={16} />命令记录</button>
-            <button type="button" onClick={() => setTab('files')}><Folder size={16} />文件</button>
+            <button type="button" onClick={() => setTab('files')}><Folder size={16} />工作目录</button>
           </div> : !thread ? <EmptyInspector text="选择一个任务" /> : tab === 'agents' ? (
             <>
               {subagentChats.directoryLoading && <div className="file-preview-loading" role="status" aria-label="正在加载子智能体">

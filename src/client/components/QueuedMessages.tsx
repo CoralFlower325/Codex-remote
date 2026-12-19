@@ -7,8 +7,9 @@ import type { ChatTransport } from '../chat-transport';
 import { mergeQueuedMessages, queuedDraft, replaceQueuedText, type ChatInput, type QueuedSubmission } from '../queued-messages';
 import { api, isAbortedRequest } from '../api';
 
-export function QueuedMessages({ transport, threadId, activeTurnId, connected, readable, onError, onOpenSideChat,
+export function QueuedMessages({ onCount, transport, threadId, activeTurnId, connected, readable, onError, onOpenSideChat,
   onSteerQueued, forceCollapsed = false, queueEnabled, onQueueEnabledChange, optimisticMessages = [], onOptimisticSettled, refreshToken = 0 }: {
+  onCount?: (count: number) => void;
   transport: ChatTransport;
   threadId: string;
   activeTurnId: string | null;
@@ -136,6 +137,7 @@ export function QueuedMessages({ transport, threadId, activeTurnId, connected, r
 
   const display = mergeQueuedMessages(messages, optimisticMessages).messages;
   const optimisticClientIds = new Set(optimisticMessages.map(message => message.clientUserMessageId));
+  useEffect(() => { onCount?.(display.length); }, [display.length, onCount]);
   if (!display.length) return null;
   // Keep the pending region bounded: a blocking approval collapses the whole
   // strip to one summary row, and long queues fold past four rows. Expanding

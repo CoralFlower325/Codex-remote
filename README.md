@@ -24,7 +24,7 @@ Remote connects to **Codex Desktop's own App Server**, so your browser and Deskt
 
 | Continue the work | Inspect the result | Stay in control |
 | --- | --- | --- |
-| Shared chats, projects, native models, reasoning levels and skills | Folded execution records, unified/split diffs and file/web previews | Per-chat permissions, supported approvals and native question forms |
+| Shared chats, projects, native models, reasoning levels, speed and skills | Folded execution records, unified/split diffs and file/web previews | Per-chat permissions, supported approvals and native question forms |
 | Main-chat queues, steering, temporary side chats and subagent viewers | Conversation outline and a summary panel for PRs, outputs and sources | Reconnection without replaying uncertain actions, opt-in Web Push and version checks |
 
 **New chats follow Desktop by default.** Remote uses the model and reasoning effort

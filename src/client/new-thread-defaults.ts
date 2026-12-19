@@ -5,6 +5,7 @@ import type { ThreadSettingsPatch } from './remote-contracts';
 export interface DesktopModelDefaults {
   model: string | null;
   reasoningEffort: string | null;
+  serviceTier?: string | null;
 }
 export const EMPTY_DESKTOP_MODEL_DEFAULTS: DesktopModelDefaults = {
   model: null,
@@ -16,7 +17,9 @@ export function desktopModelDefaultsFromConfig(value: unknown): DesktopModelDefa
   const config = value as Record<string, unknown>;
   return {
     model: boundedConfigString(config.model),
-    reasoningEffort: boundedConfigString(config.model_reasoning_effort)
+    reasoningEffort: boundedConfigString(config.reasoningEffort ?? config.model_reasoning_effort),
+    ...('serviceTier' in config || 'service_tier' in config
+      ? { serviceTier: boundedConfigString('serviceTier' in config ? config.serviceTier : config.service_tier) } : {})
   };
 }
 export function newThreadOverrides(
@@ -41,7 +44,7 @@ export function newThreadSelection(
   const inheriting = !model;
   return {
     model,
-    effort: inheriting ? '' : effort
+    effort: inheriting && explicitModel ? '' : effort
   };
 }
 

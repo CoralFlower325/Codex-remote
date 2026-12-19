@@ -10,9 +10,13 @@ import { collaborationMode } from './slash-commands';
 import { api } from './api';
 import { conversationEvent, type ChatViewState } from './conversation-state';
 import { isSideConversationThread } from '../shared/thread-source';
+import { tierPatch, type SpeedChoice } from './service-tier';
 import { sideChatAction } from './side-chat-actions';
 
-export type SideChat = ChatViewState & { desktop?: boolean; settingsRevision?: number };
+export type SideChat = ChatViewState & {
+  desktop?: boolean; settingsRevision?: number;
+  speedChoice?: SpeedChoice; requestedTier?: string | null | undefined; serviceTier?: string | null;
+};
 export interface SideChatAdoptionRequest { id: number; chatId: string }
 export interface SideChatsController {
   chats: SideChat[];
@@ -112,13 +116,14 @@ export function mergeDesktopSideChatSnapshot(chat: SideChat, thread: Thread, bas
 
 export function sideChatEvent(chat: SideChat, method: string, params: Record<string, unknown>): SideChat {
   const next = conversationEvent(chat, method, params);
-  if (chat.desktop && params.threadId === chat.threadId && method === 'thread/settings/updated') {
+  if (params.threadId === chat.threadId && method === 'thread/settings/updated') {
     const settings = params.threadSettings as (PermissionSettings & {
-      model?: string; effort?: string | null; collaborationMode?: CollaborationMode
+      model?: string; effort?: string | null; serviceTier?: string | null; collaborationMode?: CollaborationMode
     }) | undefined;
     if (!settings) return next;
+    if (!chat.desktop) return { ...next, ...tierPatch(settings.serviceTier) };
     const permissions = permissionProfileId(settings);
-    return { ...next, settingsRevision: (chat.settingsRevision ?? 0) + 1,
+    return { ...next, ...tierPatch(settings.serviceTier), settingsRevision: (chat.settingsRevision ?? 0) + 1,
       ...(settings.model != null ? { model: settings.model } : {}),
       ...(settings.effort !== undefined ? { effort: settings.effort ?? '' } : {}),
       ...(settings.collaborationMode ? { mode: settings.collaborationMode.mode } : {}),
@@ -145,7 +150,7 @@ export function useSideChats(transport: ChatTransport, connected: boolean): Side
     setChats(chatsRef.current);
   }, []);
   const patch = useCallback((id: string, changes: Partial<SideChat>) => {
-    const settingsChanged = ['model', 'effort', 'permissions', 'mode'].some(key => key in changes);
+    const settingsChanged = ['model', 'effort', 'permissions', 'mode', 'speedChoice'].some(key => key in changes);
     update(current => current.map(chat => chat.id === id ? { ...chat, ...changes,
       ...(chat.desktop && settingsChanged ? { settingsRevision: (chat.settingsRevision ?? 0) + 1 } : {}) } : chat));
   }, [update]);
@@ -316,18 +321,19 @@ export function useSideChats(transport: ChatTransport, connected: boolean): Side
     const existing = creatingRef.current.get(id);
     if (existing) return existing;
     const creation = (async () => {
-      const result = await transport.rpc<{ thread: Thread; model?: string }>(
+      const result = await transport.rpc<{ thread: Thread; model?: string; serviceTier?: string | null }>(
         chat.sourceThreadId ? 'thread/fork' : 'thread/start', {
           ...(chat.sourceThreadId ? { threadId: chat.sourceThreadId, excludeTurns: true } : {}),
           threadSource: 'codex_remote',
           ephemeral: true, ...(chat.cwd ? { cwd: chat.cwd } : {}),
           ...(chat.projectId ? { projectId: chat.projectId } : {}),
+          ...tierPatch(chat.requestedTier),
           ...(chat.model ? { model: chat.model } : {}),
           ...(chat.effort ? { config: { model_reasoning_effort: chat.effort } } : {}),
           ...(chat.permissions ? permissionProfileUpdate(chat.permissions) : {})
         });
       update(current => current.map(entry => entry.id === id ? {
-        ...entry, threadId: result.thread.id, model: entry.model || result.model || result.thread.model || ''
+        ...entry, ...tierPatch(result.serviceTier), threadId: result.thread.id, model: entry.model || result.model || result.thread.model || ''
       } : entry));
       watch();
       return result.thread.id;
@@ -353,6 +359,7 @@ export function useSideChats(transport: ChatTransport, connected: boolean): Side
     patch(id, { error: null });
     const mode: CollaborationMode = collaborationMode(chat.mode, chat.model, chat.effort);
     const action = sideChatAction(threadId, input, chat.activeTurnId, {
+      ...tierPatch(chat.requestedTier),
       ...(chat.model ? { model: chat.model } : {}), ...(chat.effort ? { effort: chat.effort } : {}),
       ...(chat.permissions ? permissionProfileUpdate(chat.permissions) : {}),
       collaborationMode: mode

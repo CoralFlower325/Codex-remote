@@ -1,6 +1,6 @@
 # Maintainer Handoff
 
-Last reconciled: 2026-12-17.
+Last reconciled: 2026-12-18.
 
 The stable runtime and desktop manager were restored to 0.3.2 on 2026-12-01. Both 0.3.3 release pages are withdrawn; keep the tags, attachments and recovery evidence. The old browser uses its existing **Update to 0.3.2** confirmation. A deployment can announce the rollback in the version response without changing the signed runtime or manager.
 
@@ -20,6 +20,8 @@ their original scope and do not establish current physical-device performance.
 The current published release is Remote **0.3.7** / manager **0.3.4**.
 See the [Remote release](https://github.com/CoralFlower325/Codex-remote/releases/tag/v0.3.7)
 and the [independent manager release](https://github.com/CoralFlower325/Codex-remote/releases/tag/manager-v0.3.4).
+Remote 0.3.7 separates reasoning effort from catalog-gated Fast, scopes draft
+errors and uncertain operations, and revalidates approvals after reconnect.
 Remote 0.3.6 keeps trusted browser sessions valid for 15 days by default and
 allows 15 days of inactivity before asking for the password again. Explicit
 session overrides remain bounded to 30 days.

@@ -106,6 +106,7 @@ export interface ThreadSettingsPatch {
   cwd?: string;
   model?: string;
   effort?: string | null;
+  serviceTier?: string | null;
   permissions?: string;
   collaborationMode?: CollaborationMode;
 }
@@ -115,6 +116,7 @@ export interface CreateThreadOptions {
   projectId?: string;
   model?: string;
   effort?: string | null;
+  serviceTier?: string | null;
   permissions?: string;
   collaborationMode?: CollaborationMode;
 }

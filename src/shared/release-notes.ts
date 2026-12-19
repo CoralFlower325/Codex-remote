@@ -3,6 +3,8 @@ export interface ReleaseNote { version: string; changes: string[] }
 // Public release metadata only; never include host paths or conversation data.
 export const releaseNotes: ReleaseNote[] = [
   { version: '0.3.7', changes: [
+    '模型、推理强度和速度可以分别设置。支持的模型可选快速 Fast，也可选标准或跟随桌面。速度菜单分开显示所选设置和桌面回报。',
+    '待办按审批、提问、待发和目标切换，支持展开详情。断连后先重新核对审批；手机顶栏与任务列表更紧凑，发送失败留在原会话。',
     '按会话逐条核对未确认的操作。关闭排队会在本轮持续生效；已引导的消息移出队列失败时，只重试移除。',
     '按项目和目录保留新聊天草稿。图片未就绪时拦截发送，切换聊天保留问答和阅读位置，输入时仍可停止任务。',
     '回合搜索可连续定位、回到搜索前或查已加载正文。手机返回先收起检查器，停止临时侧聊和放弃未保存的自动任务前会先确认。',

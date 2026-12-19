@@ -1,5 +1,6 @@
 import { CircleAlert, MessageCirclePlus, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { fastTier, resolveSpeed } from '../service-tier';
 import { api } from '../api';
 import { queuedDraft, type ChatInput } from '../queued-messages';
 import { turnInput } from '../slash-commands';
@@ -17,7 +18,7 @@ import { PreviewLinks } from './PreviewLinks';
 
 export interface SideChatViewProps {
   chat: SideChat;
-  connection: Pick<ConnectionView, 'connected'>;
+  connection: Pick<ConnectionView, 'connected'> & Partial<Pick<ConnectionView, 'bridgeStatus'>>;
   models: ModelInfo[];
   serverRequests: AttentionView['serverRequests'];
   actions: Pick<ConversationActions, 'listSkills' | 'interruptTurn' | 'listModes' | 'listMcp'> &
@@ -39,16 +40,19 @@ export function SideChatView({
   onSend,
   onNew
 }: SideChatViewProps) {
+  const [desktop, setDesktop] = useState<string | null>();
   const [profiles, setProfiles] = useState<PermissionProfile[]>([]);
   const [dialog, setDialog] = useState<CommandDialogState | null>(null);
   const onError = (error: unknown) => onPatch({ error: error instanceof Error ? error.message : String(error) });
   useEffect(() => {
     let disposed = false;
     const query = new URLSearchParams(chat.cwd ? { cwd: chat.cwd } : {});
-    void api<{ data: PermissionProfile[]; defaultProfile: string | null }>(`/api/permissions?${query}`, { cache: 'no-store' })
+    setDesktop(undefined);
+    void api<{ data: PermissionProfile[]; defaultProfile: string | null; defaults?: { serviceTier?: string | null } }>(`/api/permissions?${query}`, { cache: 'no-store' })
       .then(result => {
         if (disposed) return;
         setProfiles(result.data);
+        setDesktop(result.defaults?.serviceTier);
         if (!chat.permissions && result.defaultProfile) onPatch({ permissions: result.defaultProfile });
       }).catch(error => { if (!disposed) onError(error); });
     return () => { disposed = true; };
@@ -58,7 +62,8 @@ export function SideChatView({
   const selectModel = (model: string) => {
     const next = findModelInfo(models, model, chat.modelProvider);
     const nextEffort = reasoningOptionsForModel(next).some(option => option.value === chat.effort) ? chat.effort : '';
-    onPatch({ model, effort: nextEffort });
+    const reset = !fastTier(next) && (chat.speedChoice === 'fast' || chat.requestedTier || chat.serviceTier);
+    onPatch({ model, effort: nextEffort, ...(reset ? { requestedTier: null, speedChoice: 'standard' } : {}) });
   };
 
   return <PreviewLinks cwd={chat.cwd ?? ''}><div className="side-chat-view">
@@ -72,7 +77,7 @@ export function SideChatView({
     <div className="thread-bottom">
       <QuestionDock items={chat.items} disabled={!connection.connected || Boolean(chat.closing || chat.unavailable)}
         onSubmit={text => onSend(turnInput(text, [], []))} onError={onError} />
-      <ApprovalDock requests={serverRequests.filter(request => request.params.threadId === chat.threadId)}
+      <ApprovalDock disabled={!connection.connected || Boolean(connection.bridgeStatus && connection.bridgeStatus.status !== 'ready')} requests={serverRequests.filter(request => request.params.threadId === chat.threadId)}
         onRespond={actions.respondToRequest} onError={onError} />
       <Composer temporary {...(chat.initialInput ? { initialInput: queuedDraft(chat.initialInput) } : {})}
         variant="thread" draftKey={chat.id} layout={layout} model={chat.model} effort={effort}
@@ -81,6 +86,9 @@ export function SideChatView({
         disabled={!connection.connected || Boolean(chat.closing || chat.unavailable)}
         placeholder="和 Codex 一起工作" skillScope={chat.cwd ?? ''} hasSavedThread={false} mode={chat.mode}
         loadSkills={() => actions.listSkills(chat.cwd)}
+        speed={{ choice: chat.speedChoice ?? 'follow', confirmed: chat.serviceTier, desktop,
+          onChange: choice => onPatch({ speedChoice: choice,
+            requestedTier: resolveSpeed(choice, modelInfo, chat.threadId ? { desktop } : undefined) }) }}
         onModelChange={selectModel}
         onEffortChange={value => onPatch({ effort: value })}
         onPermissionsChange={async permissions => onPatch({ permissions })}

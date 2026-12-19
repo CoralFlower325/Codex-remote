@@ -159,12 +159,13 @@ export function threadRouter({ requireAuth, codexBridge, workspaceSnapshots,
         cursor = result.nextCursor ?? null;
       } while (cursor);
       const result = await codexBridge.request('config/read', { cwd, includeLayers: false }) as {
-        config: PermissionSettings & { model?: unknown; model_reasoning_effort?: unknown };
+        config: PermissionSettings & { model?: unknown; model_reasoning_effort?: unknown; service_tier?: unknown };
       };
       const defaultProfile = permissionProfileId(result.config);
       const defaults = {
         model: boundedConfigString(result.config.model),
-        reasoningEffort: boundedConfigString(result.config.model_reasoning_effort)
+        reasoningEffort: boundedConfigString(result.config.model_reasoning_effort),
+        ...(result.config.service_tier !== undefined ? { serviceTier: boundedConfigString(result.config.service_tier) } : {})
       };
       res.setHeader('Cache-Control', 'no-store');
       res.json({

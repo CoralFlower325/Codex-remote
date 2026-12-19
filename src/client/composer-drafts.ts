@@ -6,7 +6,7 @@ export interface ComposerInput {
   skills: SkillInfo[];
 }
 
-export interface ComposerDraft extends ComposerInput { sending: boolean; recoveryNotice?: string | undefined }
+export interface ComposerDraft extends ComposerInput { sending: boolean; problem?: string | undefined; recoveryNotice?: string | undefined }
 
 type DraftStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 const clearedKey = 'composer-context:cleared';
@@ -217,7 +217,7 @@ export function createComposerDrafts(storage?: DraftStorage) {
 }
 
 export function submittedComposerDraft(current: ComposerDraft, submitted: ComposerInput): ComposerDraft {
-  return { ...current, recoveryNotice: undefined,
+  return { ...current, problem: undefined, recoveryNotice: undefined,
     text: current.text === submitted.text ? '' : current.text,
     attachments: current.attachments.filter(entry => !submitted.attachments.includes(entry)),
     skills: current.skills.filter(entry => !submitted.skills.includes(entry))
@@ -238,6 +238,9 @@ export async function sendTransferredComposerDraft(drafts: ReturnType<typeof cre
     await send();
     target.update(current => ({ ...submittedComposerDraft(current, submitted),
       text: current.text === transferredText ? previous.text : current.text, sending: false }));
+  } catch (error) {
+    target.update(current => ({ ...current, problem: error instanceof Error ? error.message : String(error) }));
+    throw error;
   } finally {
     target.update(current => ({ ...current, sending: false }));
   }

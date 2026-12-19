@@ -15,6 +15,7 @@ import {
   reasoningOptionsForModel,
   reasoningOptionsWithInherit
 } from '../workspace-model';
+import { fastTier, tierLabel, type ComposerSpeed } from '../service-tier';
 import type { DesktopModelDefaults } from '../new-thread-defaults';
 import { findSlashCommand, parseSlashQuery, slashOptions, type SlashCommandId, type SlashOption } from '../slash-commands';
 import { composerKeyboardAction } from '../composer-keyboard';
@@ -32,6 +33,7 @@ export interface ComposerProps {
   layout: 'desktop' | 'mobile';
   model: string;
   effort: string;
+  speed?: ComposerSpeed;
   inheritedModel?: string | undefined;
   inheritedEffort?: string | undefined;
   modelLabel?: string | undefined;
@@ -68,10 +70,10 @@ export interface ComposerProps {
   onError: (error: unknown) => void;
 }
 
-export type ComposerCommandProps = Pick<ComposerProps, 'onCommand' | 'loadSkills' | 'skillScope' | 'hasSavedThread' | 'mode'>;
+export type ComposerCommandProps = Pick<ComposerProps, 'onCommand' | 'loadSkills' | 'skillScope' | 'hasSavedThread' | 'mode' | 'speed'>;
 
 export function Composer({
-  variant, layout, model, effort, inheritedModel = '', inheritedEffort = '', modelLabel, controlModelLabel, effortLabel,
+  variant, layout, model, effort, speed, inheritedModel = '', inheritedEffort = '', modelLabel, controlModelLabel, effortLabel,
   desktopModelDefaults, desktopModelDefaultsLoading = false, models, permissions, permissionProfiles, onPermissionsChange,
   projects = [], selectedProjectId = '', activeTurnId, focusRequest = 0, insertRequest,
   draftKey = variant, disabled = false, placeholder, onProjectChange,
@@ -79,7 +81,9 @@ export function Composer({
   onCommand, loadSkills, skillScope, hasSavedThread, mode, temporary = false, initialInput, queueMessages = false,
 }: ComposerProps) {
   const controlId = useId();
-  const { text: draft, attachments, skills: selectedSkills, sending, owner, recoveryNotice } = useComposerDraft(draftKey, temporary, initialInput);
+  const { text: draft, attachments, skills: selectedSkills, sending, owner, problem, recoveryNotice } = useComposerDraft(draftKey, temporary, initialInput);
+  const showProblem = (error: unknown) =>
+    owner.update(current => ({ ...current, problem: error instanceof Error ? error.message : String(error) }));
   const setDraft = (text: string) => owner.update(current => ({ ...current, text }));
   const setSending = (sending: boolean) => owner.update(current => ({ ...current, sending }));
   const setAttachments = (change: ComposerAttachment[] | ((current: ComposerAttachment[]) => ComposerAttachment[])) =>
@@ -96,7 +100,7 @@ export function Composer({
   const [focused, setFocused] = useState(false);
   const [slashDismissed, setSlashDismissed] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
-  const [menu, setMenu] = useState<'settings' | 'models' | 'permissions' | 'projects' | 'add' | null>(null);
+  const [menu, setMenu] = useState<'settings' | 'models' | 'effort' | 'speed' | 'permissions' | 'projects' | 'add' | null>(null);
   const [renderedMenu, setRenderedMenu] = useState<typeof menu>(null);
   const [popoverStyle, setPopoverStyle] = useState<CSSProperties>({});
   const draftRef = useRef(draft);
@@ -118,7 +122,10 @@ export function Composer({
   const usedTokens = contextUsage?.last.totalTokens;
   const contextPercent = contextWindow && usedTokens != null
     ? Math.min(100, Math.max(0, usedTokens / contextWindow * 100)) : null;
-  const modelInfo = findModelInfo(models, model);
+  const modelInfo = findModelInfo(models, model || inheritedModel);
+  const hasFast = Boolean(fastTier(modelInfo));
+  const speedLabel = speed?.choice === 'fast' ? '快速 Fast' : speed?.choice === 'standard' ? '标准' : '跟随桌面';
+  const settingsOpen = menu === 'models' || menu === 'settings' || menu === 'effort' || menu === 'speed';
   const effortOptions = useMemo(() => {
     const options = reasoningOptionsWithInherit(modelInfo);
     return variant === 'home' ? options.filter(option => option.value !== '') : options;
@@ -135,7 +142,8 @@ export function Composer({
   const menuLabel = activeMenu === 'add' ? '添加'
     : activeMenu === 'permissions' ? '访问权限'
       : activeMenu === 'models' ? '模型'
-        : activeMenu === 'projects' ? '项目' : '推理强度';
+        : activeMenu === 'projects' ? '项目' : activeMenu === 'settings' ? '模型设置'
+          : activeMenu === 'speed' ? '速度' : '推理强度';
   draftRef.current = draft;
   const slashQuery = parseSlashQuery(draft);
   const slashOpen = focused && Boolean(slashQuery) && !slashDismissed && !menu && !sending && !disabled;
@@ -246,8 +254,8 @@ export function Composer({
         await readImage(image, file);
       }));
       const failed = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
-      if (failed) onError(failed.reason);
-    } catch (error) { onError(error); }
+      if (failed) showProblem(failed.reason);
+    } catch (error) { showProblem(error); }
     finally {
       if (input) input.value = '';
       if (folder) folder.value = '';
@@ -317,7 +325,7 @@ export function Composer({
       if (!trigger) return;
       const rect = trigger.getBoundingClientRect();
       const alignStart = menu === 'permissions' || menu === 'projects' || menu === 'add';
-      const width = Math.min(menu === 'add' ? 352 : alignStart ? 296 : 224, window.innerWidth - 24);
+      const width = Math.min(menu === 'add' ? 352 : alignStart ? 296 : 276, window.innerWidth - 24);
       setPopoverStyle({
         position: 'fixed',
         left: Math.max(12, Math.min(alignStart ? rect.left : rect.right - width, window.innerWidth - width - 12)),
@@ -413,7 +421,7 @@ export function Composer({
             if (!entry || entry.allowed === false) throw new Error('没有可用的匹配权限，请使用 /permissions 选择。');
             await onPermissionsChange(entry.id);
           }
-        } else setMenu(command === 'model' ? 'models' : command === 'reasoning' ? 'settings' : 'permissions');
+        } else setMenu(command === 'model' ? 'models' : command === 'reasoning' ? 'effort' : 'permissions');
       } else {
         await onCommand(command, query.argument.trim());
       }
@@ -495,7 +503,8 @@ export function Composer({
       await onSubmit(text, submitted.attachments, submitted.skills, submitted);
       owner.update(current => submittedComposerDraft(current, submitted));
     } catch (error) {
-      onError(error);
+      // A transferred draft now owns the failure on the created thread.
+      if (owner.get().sending) showProblem(error);
     } finally {
       setSending(false);
     }
@@ -545,9 +554,9 @@ export function Composer({
             }}
           >
             <div className="popover-heading">
-              {activeMenu === 'models' && (
-                <button type="button" className="icon-button icon-button--small" aria-label="返回推理强度"
-                  title="返回推理强度" onClick={() => setMenu('settings')}><ArrowLeft size={15} /></button>
+              {(activeMenu === 'models' || activeMenu === 'speed' || activeMenu === 'effort') && (
+                <button type="button" className="icon-button icon-button--small" aria-label="返回模型设置"
+                  title="返回模型设置" onClick={() => setMenu('settings')}><ArrowLeft size={15} /></button>
               )}
               {activeMenu !== 'add' && <span>{menuLabel}</span>}
               {layout === 'mobile' && <button type="button" className="icon-button" aria-label="关闭菜单" onClick={closeMenu}><X size={18} /></button>}
@@ -557,7 +566,39 @@ export function Composer({
               onChooseFile={chooseFile} onChooseFolder={chooseFolder} onGoal={beginGoal}
               onPlan={togglePlan} onDrawing={beginDrawing} onSkill={addSkill}
               onRetrySkills={() => setSkillsRequest(value => value + 1)} /> : <div className="model-list">
-              {activeMenu === 'projects' ? (
+              {activeMenu === 'settings' ? <>
+                <button type="button" role="menuitem" className="model-submenu-button" onClick={() => setMenu('models')}>
+                  <span>模型</span><span className="model-submenu-value">{displayModel}</span><ChevronRight size={15} />
+                </button>
+                <button type="button" role="menuitem" className="model-submenu-button" onClick={() => setMenu('effort')}>
+                  <span>推理强度</span><span className="model-submenu-value">{displayEffort}</span><ChevronRight size={15} />
+                </button>
+                {speed && <button type="button" role="menuitem" className="model-submenu-button" onClick={() => setMenu('speed')}>
+                  <span>速度</span><span className="model-submenu-value">{speedLabel}</span><ChevronRight size={15} />
+                </button>}
+              </> : activeMenu === 'speed' && speed ? <>
+                <button type="button" role="menuitemradio" className="model-option" aria-checked={speed.choice === 'follow'}
+                  disabled={changing || variant === 'thread' && speed.desktop === undefined}
+                  onClick={() => void changeSetting(() => speed.onChange('follow'))}>
+                  <span className="model-option-copy"><span>跟随桌面</span>
+                    <small>{speed.desktop === undefined ? variant === 'home' ? '创建时由桌面决定' : '未读取到项目默认速度'
+                      : `项目默认：${tierLabel(speed.desktop)}`}</small></span>
+                  {speed.choice === 'follow' && <Check size={15} aria-hidden="true" />}
+                </button>
+                <button type="button" role="menuitemradio" className="model-option" aria-checked={speed.choice === 'standard'}
+                  disabled={changing} onClick={() => void changeSetting(() => speed.onChange('standard'))}>
+                  <span>标准</span>{speed.choice === 'standard' && <Check size={15} aria-hidden="true" />}
+                </button>
+                {hasFast && <button type="button" role="menuitemradio" className="model-option" aria-checked={speed.choice === 'fast'}
+                  disabled={changing} onClick={() => void changeSetting(() => speed.onChange('fast'))}>
+                  <span className="model-option-copy"><span>快速 Fast</span><small>优先处理，可能消耗更多用量</small></span>
+                  {speed.choice === 'fast' && <Check size={15} aria-hidden="true" />}
+                </button>}
+                {!hasFast && <p className="settings-note model-menu-note">当前模型未提供快速档位。</p>}
+                {variant === 'thread' && <p role="status" className="settings-note model-menu-note">
+                  下轮所选：{speedLabel} · 桌面回报：{tierLabel(speed.confirmed)}
+                </p>}
+              </> : activeMenu === 'projects' ? (
                 <>
                   <button type="button" role="menuitemradio" className="model-option project-option"
                     aria-checked={!selectedProjectId} onClick={() => void changeSetting(() => onProjectChange?.(''))}>
@@ -622,20 +663,23 @@ export function Composer({
                   </button>))}
               </>}
             </div>}
-            {activeMenu === 'settings' && <p className="settings-note model-menu-note">推理强度影响思考深度、响应时间和用量；可用档位由当前模型决定。</p>}
-            {activeMenu === 'settings' && effortOptions.length === 1 &&
-              <p className="settings-note model-menu-note">当前模型目录未返回可用推理档位，请稍后重试同步。</p>}
-            {activeMenu === 'settings' && (
-              <button type="button" role="menuitem" className="model-submenu-button" onClick={() => setMenu('models')}>
-                <span>模型</span><span className="model-submenu-value">{displayModel}</span><ChevronRight size={15} />
-              </button>
-            )}
+            {activeMenu === 'settings' && <p className="settings-note model-menu-note">可用档位由当前模型决定。</p>}
+            {activeMenu === 'effort' && <p className="settings-note model-menu-note">
+              {modelInfo?.supportedReasoningEfforts?.length ? '推理强度影响思考深度、响应时间和用量。' : '当前模型未返回可用推理档位。'}
+            </p>}
           </div>
         </>,
         document.body
       )}
+      {problem && <div className="error-banner draft-error" role="alert">
+        <span>{problem}</span>
+        <button type="button" aria-label="关闭错误提示" onClick={() => owner.update(current => ({ ...current, problem: undefined }))}>
+          <X size={14} />
+        </button>
+      </div>}
       {activeTurnId && onStop && hasComposerContent && (
         <div className="composer-running">
+          <span>{queueMessages ? '将加入队列' : '引导当前任务'}</span>
           <button type="button" disabled={stopping} aria-label="停止任务" onClick={() => void stop()}>
             {stopping ? <LoaderCircle size={13} className="spin" /> : <Square size={10} fill="currentColor" />}
             停止任务
@@ -808,12 +852,13 @@ export function Composer({
               <ChevronDown size={12} aria-hidden="true" />
             </button>
             <button type="button" className="composer-setting" ref={settingsButtonRef}
-              aria-haspopup="menu" aria-expanded={menu === 'settings' || menu === 'models'}
+              aria-haspopup="menu" aria-expanded={settingsOpen}
               disabled={changing || models.length === 0 && variant !== 'home'}
-              onClick={() => setMenu((current) => current === 'settings' || current === 'models' ? null : 'settings')}
-              aria-label={`${displayModel}，${displayEffort}`}
+              onClick={() => setMenu(settingsOpen ? null : 'settings')}
+              aria-label={`${displayModel}，${displayEffort}${speed ? `，速度：${speedLabel}` : ''}`}
               title={`${modelInfo?.description || displayModel}\n推理强度：${displayEffort}；影响思考深度、响应时间和用量。`}>
               <span>{compactModel}</span>
+              {speed?.choice === 'fast' && hasFast && <span className="composer-fast">Fast</span>}
               {compactEffort && <span className="composer-effort">{compactEffort}</span>}
               <ChevronDown size={13} aria-hidden="true" />
             </button>

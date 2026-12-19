@@ -50,6 +50,7 @@ import {
   hasHomeContent, homeDraftKey, homeProject, moveHomeDraft, readHomeDestination, rememberHomeDestination
 } from './home-drafts';
 import { HomeView } from './components/HomeView';
+import { fastTier, resolveSpeed, tierLabel, tierPatch, type ComposerSpeed, type SpeedChoice } from './service-tier';
 import { createThreadSession, type ThreadSession } from './thread-session';
 import { ThreadScreen } from './components/ThreadScreen';
 import { useResponsiveLayout } from './useResponsiveLayout';
@@ -83,6 +84,9 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
   const [search, setSearch] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const titleTrigger = useRef<HTMLButtonElement>(null);
+  const [inspectorTab, setInspectorTab] = useState('');
+  const [toolRequest, setToolRequest] = useState(0);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [inspectorView, setInspectorView] = useState<InspectorView>('changes');
   const [terminalOpen, setTerminalOpen] = useState(false);
@@ -95,6 +99,8 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
   const [terminalRootRequest, setTerminalRootRequest] = useState<string | null>(null);
   const [newTaskModel, setNewTaskModel] = useState('');
   const [newTaskEffort, setNewTaskEffort] = useState('');
+  const [newSpeed, setNewSpeed] = useState<SpeedChoice>('follow');
+  const [speedSelection, setSpeedSelection] = useState<{ id: string; choice: SpeedChoice } | null>(null);
   const [newTaskPermissions, setNewTaskPermissions] = useState('');
   const [composerFocusRequest, setComposerFocusRequest] = useState(0);
   const [taskMenuOpen, setTaskMenuOpen] = useState(false);
@@ -180,9 +186,9 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
   const desktopDefaults = remote.desktopModelDefaults ?? EMPTY_DESKTOP_MODEL_DEFAULTS;
   const inheritedModel = desktopDefaults.model ?? '';
   const inheritedEffort = desktopDefaults.reasoningEffort ?? '';
-  const effectiveModel = activeThread?.model || inheritedModel;
+  const effectiveModel = activeThread ? activeThread.model || inheritedModel : newTaskModel || inheritedModel;
   const activeModelInfo = findModelInfo(remote.models, effectiveModel, activeThread?.modelProvider) ?? undefined;
-  const activeEffort = activeThread ? activeThread.reasoningEffort ?? '' : inheritedEffort;
+  const activeEffort = activeThread ? activeThread.reasoningEffort ?? '' : newTaskEffort || inheritedEffort;
   const effectivePermissions = activeThread?.permissionProfile || newTaskPermissions || remote.defaultPermissionProfile || '';
   const currentProject = activeThread ? threadProject(activeThread, remote.projects)
     : remote.projects.find(project => project.id === selectedProjectId);
@@ -191,7 +197,28 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
   const permissionCwd = activeThread?.cwd || (verifiedProject ? destination.cwd : undefined);
   const effectiveMode = activeThread ? activeThread.collaborationMode?.mode ?? 'default' : newTaskMode;
   const hasSavedThread = Boolean(activeThread) && !remote.isNewThread && !remote.showArchived && remote.threadReady;
+  const speed: ComposerSpeed = {
+    choice: !activeThread ? newSpeed : speedSelection?.id === activeThread.id ? speedSelection.choice
+      : activeThread.serviceTier == null ? activeThread.serviceTier === null ? 'standard' : 'follow'
+        : ['priority', 'fast'].includes(activeThread.serviceTier) ? 'fast' : 'follow',
+    confirmed: activeThread?.serviceTier,
+    desktop: remote.desktopModelDefaultsLoading ? undefined : desktopDefaults.serviceTier,
+    onChange: async choice => {
+      if (!activeThread) {
+        resolveSpeed(choice, activeModelInfo);
+        setNewSpeed(choice);
+        return;
+      }
+      const serviceTier = resolveSpeed(choice, activeModelInfo, { desktop: speed.desktop });
+      await remote.setThreadSettings(activeThread.id, tierPatch(serviceTier));
+      setSpeedSelection({ id: activeThread.id, choice });
+    }
+  };
+  function homeOverrides() {
+    return { ...newThreadOverrides(newTaskModel, newTaskEffort), ...tierPatch(resolveSpeed(newSpeed, activeModelInfo)) };
+  }
   const commandProps = {
+    speed,
     onCommand: runCommand,
     loadSkills: () => remote.listSkills(permissionCwd),
     skillScope: permissionCwd ?? '',
@@ -270,6 +297,12 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
 
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && taskMenuOpen && !event.defaultPrevented) {
+        event.preventDefault();
+        setTaskMenuOpen(false); setRenameDraft(null);
+        titleTrigger.current?.focus({ preventScroll: true });
+        return;
+      }
       if (event.defaultPrevented || event.target instanceof Element && event.target.closest('dialog[open]')) return;
       const editing = event.target instanceof Element &&
         event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), .terminal-screen');
@@ -293,7 +326,7 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
     };
     window.addEventListener('keydown', handleShortcut);
     return () => window.removeEventListener('keydown', handleShortcut);
-  }, [layout, remote.showArchived, remote.closeThread, remote.toggleArchived]);
+  }, [layout, taskMenuOpen, remote.showArchived, remote.closeThread, remote.toggleArchived]);
 
   const showError = useCallback((error: unknown) => {
     remote.setLastError(error instanceof Error ? error.message : String(error));
@@ -310,6 +343,7 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
     rememberHomeDestination(next);
     setNewTaskPermissions('');
     setNewTaskModel('');
+    setNewSpeed('follow');
     setNewTaskEffort('');
     setNewTaskMode('default');
     setComposerFocusRequest(value => value + 1);
@@ -322,6 +356,7 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
     setSidebarOpen(false);
     setNewTaskMode('default');
     setNewTaskModel('');
+    setNewSpeed('follow');
     setNewTaskEffort('');
     setCommandDialog(null);
     setComposerFocusRequest((value) => value + 1);
@@ -336,9 +371,10 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
   }
 
   async function changeModel(model: string) {
-    const info = findModelInfo(remote.models, model);
+    const info = findModelInfo(remote.models, model || inheritedModel, activeThread?.modelProvider);
     if (!activeThread) {
       const selection = newThreadSelection(newTaskModel, newTaskEffort, model, newTaskEffort, desktopDefaults);
+      if (newSpeed === 'fast' && !fastTier(info)) setNewSpeed('follow');
       setNewTaskModel(selection.model);
       setNewTaskEffort(selection.effort);
       if (newTaskEffort && !reasoningOptionsForModel(info).some(option => option.value === newTaskEffort)) {
@@ -349,10 +385,12 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
     const effort = activeThread.reasoningEffort &&
       reasoningOptionsForModel(info).some(option => option.value === activeThread.reasoningEffort)
       ? activeThread.reasoningEffort : null;
+    const resetSpeed = !fastTier(info) && (speed.choice === 'fast' || ['priority', 'fast'].includes(activeThread.serviceTier ?? ''));
     await remote.setThreadSettings(activeThread.id, {
-      model, effort,
+      model, effort, ...(resetSpeed ? { serviceTier: null } : {}),
       ...(activeThread.collaborationMode ? { collaborationMode: collaborationMode(effectiveMode, model, effort) } : {})
     });
+    if (resetSpeed) setSpeedSelection({ id: activeThread.id, choice: 'standard' });
   }
 
   async function changeEffort(effort: string) {
@@ -424,7 +462,7 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
         const thread = await remote.createThread({
           ...(cwd ? { cwd } : {}),
           ...(project?.id ? { projectId: project.id } : {}),
-          ...newThreadOverrides(newTaskModel, newTaskEffort),
+          ...homeOverrides(),
           ...(newTaskMode === 'plan'
             ? { collaborationMode: collaborationMode('plan', effectiveModel, activeEffort || null) } : {}),
           ...(effectivePermissions ? { permissions: effectivePermissions } : {})
@@ -452,7 +490,7 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
   async function submitHome(text: string, attachments: ComposerAttachment[], skills: SkillInfo[], submitted?: ComposerInput) {
     const { project, cwd } = checkedDestination();
     setPreviousDraft(null);
-    const overrides = newThreadOverrides(newTaskModel, newTaskEffort);
+    const overrides = homeOverrides();
     const thread = await remote.createThread({
       ...(cwd ? { cwd } : {}),
       ...(project?.id ? { projectId: project.id } : {}),
@@ -461,6 +499,8 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
         ? { collaborationMode: collaborationMode('plan', effectiveModel, activeEffort || null) } : {}),
       ...(effectivePermissions ? { permissions: effectivePermissions } : {})
     });
+    setSpeedSelection({ id: thread.id, choice: newSpeed });
+    setNewSpeed('follow');
     await sendTransferredComposerDraft(composerDrafts, homeKey, thread.id, submitted ?? { text, attachments, skills },
       async () => {
         await remote.sendTurn(thread.id, text, {
@@ -550,7 +590,7 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
             {activeThread && (
               <button
                 type="button"
-                className="workspace-title"
+                className="workspace-title" ref={titleTrigger} aria-expanded={taskMenuOpen}
                 onClick={() => { setTaskMenuOpen((value) => !value); setRenameDraft(null); }}
                 aria-label={`任务操作：${title}`}
                 title={activeThread.cwd}
@@ -573,6 +613,7 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
                   <>
                     <button type="button" className="task-menu-dismiss" aria-label="关闭任务菜单" onClick={() => setTaskMenuOpen(false)} />
                     <div className="task-menu">
+                      <div className="task-identity"><strong>{title}</strong><span>{activeThread.cwd}</span></div>
                       {renameDraft !== null ? (
                         <form onSubmit={(event) => {
                           event.preventDefault();
@@ -601,12 +642,12 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
             {layout === 'desktop' && <button type="button" className="icon-button" aria-label={sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'}
               title="切换侧边栏" aria-pressed={!sidebarCollapsed}
               onClick={() => setSidebarCollapsed((value) => !value)}><PanelLeft size={16} /></button>}
-            <button type="button" className="icon-button" aria-label="终端" title="终端"
+            {layout === 'desktop' && <><button type="button" className="icon-button" aria-label="终端" title="终端"
               aria-pressed={terminalOpen} onClick={() => setTerminalOpen((value) => !value)}><PanelBottom size={16} /></button>
-            <button type="button" className="icon-button" aria-label="任务检查器" title="任务检查器"
-              aria-pressed={inspectorOpen && inspectorView === 'files'} onClick={() => {
-                setInspectorView('files'); setInspectorOpen((value) => inspectorView === 'files' ? !value : true);
-              }}><Info size={16} /></button>
+            <button type="button" className="icon-button" aria-label="工作目录" title="工作目录"
+              aria-pressed={inspectorOpen && inspectorTab === 'files'} onClick={() => {
+                setInspectorView('files'); setToolRequest(n => n + 1); setInspectorOpen(value => inspectorTab === 'files' ? !value : true);
+              }}><Info size={16} /></button></>}
             {activeThread && <button type="button" className="icon-button" aria-label="切换摘要面板固定状态"
               title="切换摘要面板固定状态" aria-pressed={summaryOpen} aria-haspopup={!summaryInline ? 'dialog' : undefined}
               onClick={event => {
@@ -620,15 +661,15 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
               }}><SlidersHorizontal size={16} /></button>}
             <button
               type="button"
-              className={`icon-button${inspectorOpen ? ' is-active' : ''}`}
+              className={`icon-button${inspectorOpen && inspectorTab !== 'files' ? ' is-active' : ''}`}
               onClick={() => {
-                const next = toggleInspectorLauncher(inspectorOpen, inspectorView);
+                const next = toggleInspectorLauncher(inspectorOpen && inspectorTab === 'launcher', inspectorView);
+                setToolRequest(n => n + 1);
                 setInspectorView(next.view);
                 setInspectorOpen(next.open);
               }}
-              aria-label="打开任务检查器"
-              title="打开任务检查器"
-              aria-pressed={inspectorOpen}
+              aria-label="打开工具" title="打开工具"
+              aria-pressed={inspectorOpen && inspectorTab !== 'files'}
             >
               <PanelRight size={16} aria-hidden="true" />
             </button>
@@ -647,10 +688,11 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
           </div>
         )}
         {remote.connected && remote.bridgeStatus.status !== 'ready' && <div className="connection-banner" role="status">
-          <span>{remote.bridgeStatus.message || 'Desktop 调试连接尚未就绪，请在主机检查 Codex 是否运行以及调试端口设置。'}</span>
+          <span>主机未连接</span>
+          <details><summary>详情</summary><div>{remote.bridgeStatus.message || 'Desktop 调试连接尚未就绪，请在主机检查 Codex 是否运行以及调试端口设置。'}
           <a href="https://github.com/CoralFlower325/Codex-remote/blob/main/docs/guide.zh-CN.md"
-            target="_blank" rel="noreferrer">查看主机连接步骤</a>
-          <button type="button" onClick={remote.reconnect}>重新检查连接</button>
+            target="_blank" rel="noreferrer">查看主机连接步骤</a></div></details>
+          <button type="button" onClick={remote.reconnect}>重新检查</button>
         </div>}
         {authenticated && <UnconfirmedActions title={id => {
           const thread = remote.threads.find(item => item.id === id);
@@ -768,7 +810,8 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
 
       <Inspector
         open={inspectorOpen}
-        view={inspectorView}
+        view={inspectorView} toolRequest={toolRequest} onTabChange={setInspectorTab}
+        onTerminal={() => { setInspectorOpen(false); setTerminalOpen(value => !value); }}
         layout={layout}
         thread={activeThread}
         items={remote.items}
@@ -791,6 +834,7 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
           { label: '聊天', value: activeThread ? displayThreadTitle(activeThread) : '新聊天' },
           { label: '模型', value: modelDisplayName(remote.models, effectiveModel) },
           { label: '推理强度', value: reasoningLabel(activeModelInfo, activeEffort) },
+          { label: '桌面速度', value: tierLabel(activeThread?.serviceTier) },
           { label: '模式', value: effectiveMode === 'plan' ? '计划' : '默认' },
           { label: '权限', value: permissionLabel(effectivePermissions) },
           { label: '工作目录', value: permissionCwd ?? '' },

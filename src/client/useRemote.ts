@@ -41,6 +41,7 @@ import { clearActionIntents } from './action-intents';
 import { clearComposerDraftContext } from './composer-drafts';
 import { applyHistoryWindow, historyPageQuery } from './history-window-controller';
 import { HISTORY_WINDOW_LIMIT } from './history-window';
+import { tierPatch } from './service-tier';
 import type { CreateThreadOptions, RemoteController, ThreadSettingsPatch } from './remote-contracts';
 import { RemoteRequestRegistry } from './remote-request-registry';
 import {
@@ -260,6 +261,7 @@ export function useRemote({
     const path = `/api/permissions?${query}`;
     if (!permissionRequestsRef.current.has(path)) permissionRequestsRef.current.cancel();
     setDesktopModelDefaultsLoading(true);
+    setDesktopModelDefaults(EMPTY_DESKTOP_MODEL_DEFAULTS);
     try {
       const result = await permissionRequestsRef.current.get<{
         data: PermissionProfile[];
@@ -564,7 +566,9 @@ export function useRemote({
         const preserveHistory =
           Boolean(options.preserveHistory) && baseline.some((item) => historyKeys.has(itemKey(item)));
         setActiveThreadId(threadId);
-        setActiveThread(thread);
+        // thread/read has no service tier. Keep the native resume/settings
+        // receipt across background history refreshes, only for this thread.
+        setActiveThread(current => current?.id === threadId ? { ...tierPatch(current.serviceTier), ...thread } : thread);
         setVerifiedThreadId(threadId);
         verifiedThreadRef.current = threadId;
         setHistorySnapshot(page.snapshot?.stale || timingErrorRef.current || page.continuationError ? 'failed' : null);
@@ -661,13 +665,14 @@ export function useRemote({
       attempts++;
       const metadataRevision = threadMetadataRevisionRef.current;
       // Only rejoin this existing subscription; never retry turn or model actions.
-      void rpc<{ thread: Thread } & PermissionSettings>('thread/resume', {
+      void rpc<{ thread: Thread; serviceTier?: string | null } & PermissionSettings>('thread/resume', {
         threadId, excludeTurns: true
       }).then(result => {
         if (!currentSelection()) return;
         const liveMetadata = Object.fromEntries([...threadMetadataFieldsRef.current]
           .filter(([, field]) => field.revision > metadataRevision).map(([key, field]) => [key, field.value]));
-        const thread = { ...result.thread, permissionProfile: permissionProfileId(result), ...liveMetadata };
+        const thread = { ...result.thread, ...tierPatch(result.serviceTier), permissionProfile: permissionProfileId(result), ...liveMetadata };
+        if (thread.serviceTier !== undefined) recordThreadMetadata(threadId, tierPatch(thread.serviceTier));
         resumedThreadRef.current = { threadId, version, socket };
         setActiveThread(current => current?.id === threadId ? { ...current, ...thread } : current);
         setThreadReady(true);
@@ -695,7 +700,7 @@ export function useRemote({
     };
     resume();
     return () => { stopped = true; window.clearTimeout(retryTimer); };
-  }, [authenticated, bridgeStatus.status, connected, activeThreadId, selectionRevision, showArchived, rpc, openThread]);
+  }, [authenticated, bridgeStatus.status, connected, activeThreadId, selectionRevision, showArchived, rpc, openThread, recordThreadMetadata]);
 
   const loadEarlierPage = useCallback(async (
     threadId: string, cursor: string, version: number, signal: AbortSignal, lookahead: number
@@ -1110,14 +1115,15 @@ export function useRemote({
   const createThread = useCallback(
     async (options: CreateThreadOptions = {}) => {
       clearStreamingDeltas();
-      const result = await rpc<{ thread: Thread } & PermissionSettings>('thread/start', {
+      const result = await rpc<{ thread: Thread; serviceTier?: string | null } & PermissionSettings>('thread/start', {
         ...(options.cwd ? { cwd: options.cwd } : {}),
         ...(options.projectId ? { projectId: options.projectId } : {}),
         ...(options.model ? { model: options.model } : {}),
+        ...tierPatch(options.serviceTier),
         ...(options.permissions ? permissionProfileUpdate(options.permissions) : {})
       });
       newThreadsRef.current.add(result.thread.id);
-      let thread = { ...result.thread, permissionProfile: permissionProfileId(result) };
+      let thread = { ...result.thread, ...tierPatch(result.serviceTier), permissionProfile: permissionProfileId(result) };
       if (options.effort || options.collaborationMode) {
         try {
           await rpc('thread/settings/update', {
@@ -1212,6 +1218,7 @@ export function useRemote({
           input,
           clientUserMessageId,
           ...(settings.model ? { model: settings.model } : {}),
+          ...tierPatch(settings.serviceTier),
           ...(settings.effort ? { effort: settings.effort } : {}),
           ...(settings.permissions ? permissionProfileUpdate(settings.permissions) : {}),
           ...(settings.collaborationMode ? { collaborationMode: settings.collaborationMode } : {})
@@ -1541,6 +1548,9 @@ export function useRemote({
       return Promise.reject(new Error('Remote connection is not ready.'));
     }
 
+    if (!connected || bridgeStatus.status !== 'ready' || request.stale || !serverRequests.includes(request)) {
+      return Promise.reject(new Error('审批尚未重新确认，请等待连接恢复。'));
+    }
     const key = requestKey(request.requestId);
     const existing = pendingServerResponsesRef.current.get(key);
     if (existing) return existing.promise;
@@ -1571,7 +1581,7 @@ export function useRemote({
       }
     }
     return promise;
-  }, []);
+  }, [connected, bridgeStatus.status, serverRequests]);
 
   useEffect(() => {
     disposedRef.current = false;
@@ -1687,6 +1697,7 @@ export function useRemote({
       onDisconnect: (error) => {
         if ('status' in error && error.status === 401) { authExpiredRef.current?.(); return; }
         setConnected(false);
+        setServerRequests(current => current.map(request => ({ ...request, stale: true })));
         setConnectionError(true);
         flushStreamingDeltas();
         requestRegistryRef.current.rejectAll(error);
@@ -1794,6 +1805,7 @@ export function useRemote({
     }
 
     if (message.type === 'bridge.status') {
+      if (message.status !== 'ready') setServerRequests(current => current.map(request => ({ ...request, stale: true })));
       setBridgeStatus({ status: message.status, ...(message.message ? { message: message.message } : {}) });
       if (message.status === 'ready' && replayCursorRef.current) {
         lastRecoveryRef.current = 0;
@@ -1847,7 +1859,7 @@ export function useRemote({
         pending.reject(new Error(message.error.message));
         pendingServerResponsesRef.current.delete(key);
       }
-      setLastError(message.error.message);
+      // The originating approval card handles the rejected promise.
       return;
     }
 
@@ -1970,7 +1982,7 @@ export function useRemote({
     if (method === 'thread/settings/updated') {
       const threadId = String(params.threadId ?? '');
       const settings = params.threadSettings as
-        | ({ cwd?: string; model?: string; effort?: string | null; collaborationMode?: CollaborationMode } & PermissionSettings)
+        | ({ cwd?: string; model?: string; effort?: string | null; serviceTier?: string | null; collaborationMode?: CollaborationMode } & PermissionSettings)
         | undefined;
       if (threadId && settings) {
         threadSettingsRevisionRef.current.set(threadId,
@@ -1982,6 +1994,7 @@ export function useRemote({
           ...(settings.cwd !== undefined ? { cwd: settings.cwd } : {}),
           ...(settings.model !== undefined ? { model: settings.model } : {}),
           ...(settings.effort !== undefined ? { reasoningEffort: settings.effort } : {}),
+          ...tierPatch(settings.serviceTier),
           ...(settings.collaborationMode !== undefined ? { collaborationMode: settings.collaborationMode } : {}),
           ...(hasPermissionSettings ? { permissionProfile: permissionProfileId(settings) } : {})
         };
