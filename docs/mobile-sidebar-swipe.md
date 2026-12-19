@@ -24,7 +24,10 @@ behavior. No dependency was installed and no third-party implementation copied.
 
 Recognition attaches only to the mobile workspace. A one-finger swipe starts
 within 28 CSS pixels of the left edge to open; closing starts on the sidebar or
-its backdrop. A 10px direction threshold, horizontal ratio 1.4, and 56px travel
+its backdrop. A short tap on the backdrop also dismisses the sidebar when
+momentum scrolling suppresses the subsequent click. Opening the drawer closes
+the task menu; an open rename form or expanded pending panel blocks the gesture.
+A 10px direction threshold, horizontal ratio 1.4, and 56px travel
 require deliberate horizontal intent. Vertical intent permanently cancels the
 current gesture. Input/code areas, inspector/side-chat/preview panels, selection,
 modal dialogs, multiple fingers,

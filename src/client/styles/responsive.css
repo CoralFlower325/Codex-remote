@@ -156,6 +156,7 @@
 }
 
 .composer-popover-backdrop.is-exiting {
+  pointer-events: none;
   opacity: 0;
 }
 

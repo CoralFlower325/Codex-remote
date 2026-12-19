@@ -22,12 +22,6 @@
 .workspace-errors .pending-action span { flex: 1 1 240px; white-space: normal; overflow-wrap: anywhere; }
 .workspace-errors .pending-action button { min-height: 36px; }
 
-.composer-running { display: flex; justify-content: flex-end; padding: 0 2px 3px; }
-.composer-running button { display: inline-flex; align-items: center; gap: 6px; min-height: 32px;
-  padding: 0 10px; border-radius: 16px; background: transparent; color: inherit; font-size: 12px; }
-.composer-running button:hover { background: rgb(128 128 128 / 12%); }
-@media (pointer: coarse) { .composer-running button { min-height: 40px; } }
-
 .command-notice.home-draft-choice { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
 .home-draft-choice span { overflow-wrap: anywhere; }
 .command-notice button { min-height: 32px; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
@@ -46,14 +40,13 @@
 .navigation-controls button:disabled { opacity: .45; }
 @media (pointer: coarse) { .navigation-controls button { min-height: 40px; } }
 
-.navigation-controls button, .composer-running button, .side-stop-dialog button,
+.navigation-controls button, .side-stop-dialog button,
 .home-draft-choice button, .command-notice > button { border: none; cursor: pointer; }
 .navigation-controls button, .side-stop-dialog button:not(:last-child),
 .home-draft-choice button, .command-notice > button { background: transparent; }
 .navigation-controls button:is(:hover, [aria-pressed=true]), .side-stop-dialog button:not(:last-child):hover {
   background: var(--surface-hover);
 }
-.composer-running button { background: var(--bg-subtle); }
 .queue-cleanup { font-size: 12px; color: var(--ink); line-height: 1.3; }
 
 .thread-pending { display: flex; flex-direction: column; overflow: hidden; }
@@ -70,8 +63,7 @@
 .pending-switch button[aria-expanded="true"], .pending-switch button:hover, .approval-steps button:enabled:hover {
   background: var(--surface-hover); color: var(--ink);
 }
-.approval-wait, .composer-running span { color: var(--muted); font-size: 12px; align-self: center; }
-.composer-running { justify-content: space-between; }
+.approval-wait { color: var(--muted); font-size: 12px; align-self: center; }
 .draft-error { max-height: 96px; overflow-y: auto; }
 .task-identity { display: grid; gap: 5px; padding: 10px; font-size: 13px; overflow-wrap: anywhere; }
 .task-identity span { font-size: 12px; color: var(--muted); }

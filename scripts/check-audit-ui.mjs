@@ -195,7 +195,24 @@ try {
       assert.equal(await send.getAttribute('aria-label'), '\u52a0\u5165\u961f\u5217');
       assert.equal(await page.getByRole('group', { name: '\u53d1\u9001\u65b9\u5f0f', exact: true }).count(), 0);
       assert.equal(await page.locator('.composer-active-mode').count(), 0);
-      assert.equal(await page.locator('.composer-stop').count(), 0);
+      assert.equal(await page.getByRole('button', { name: '停止任务', exact: true }).count(), 0);
+      if (viewport.mobile) {
+        await page.locator('.workspace-title').click();
+        const backdrop = page.locator('.task-menu-dismiss');
+        await backdrop.waitFor();
+        await backdrop.evaluate(target => {
+          for (const [type, clientX] of [['touchstart', 12], ['touchmove', 90], ['touchend', 95]]) {
+            const touch = new Touch({ identifier: 1, target, clientX, clientY: 250 });
+            target.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true,
+              touches: type === 'touchend' ? [] : [touch], changedTouches: [touch] }));
+          }
+        });
+        await backdrop.waitFor({ state: 'detached' });
+        await page.locator('.sidebar--open .sidebar-project-row').first().tap();
+        await page.locator('.mobile-backdrop').tap();
+        await page.locator('.mobile-backdrop').waitFor({ state: 'detached' });
+        assert.equal(await page.locator('.composer textarea').inputValue(), 'Unsaved composer text');
+      }
       await page.keyboard.press('Control+n');
       // The browser may handle Ctrl+N; the app must never turn it into task navigation.
       assert((await page.url()).includes('thread=dock'));

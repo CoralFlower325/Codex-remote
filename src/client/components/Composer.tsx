@@ -677,15 +677,6 @@ export function Composer({
           <X size={14} />
         </button>
       </div>}
-      {activeTurnId && onStop && hasComposerContent && (
-        <div className="composer-running">
-          <span>{queueMessages ? '将加入队列' : '引导当前任务'}</span>
-          <button type="button" disabled={stopping} aria-label="停止任务" onClick={() => void stop()}>
-            {stopping ? <LoaderCircle size={13} className="spin" /> : <Square size={10} fill="currentColor" />}
-            停止任务
-          </button>
-        </div>
-      )}
       {recoveryNotice && <div className="draft-recovery-notice" role="status">
         <span>{recoveryNotice}</span><button type="button" className="icon-button" title="关闭提示" aria-label="关闭草稿提示"
           onClick={() => owner.update(current => ({ ...current, recoveryNotice: undefined }))}><X size={13} /></button>
@@ -874,14 +865,13 @@ export function Composer({
               </svg>
             </span>}
             <span className="composer-turn-slot" data-thread-navigation-slot={variant === 'thread' ? '' : undefined} />
-            {activeTurnId && !hasComposerContent && (
+            {activeTurnId && !hasComposerContent ? (
               <button type="button" className="composer-stop" disabled={stopping} onClick={() => void stop()}
                 aria-label="停止任务" title="停止任务">
                 {stopping ? <LoaderCircle size={16} className="spin" /> : <Square size={13} fill="currentColor" />}
               </button>
-            )}
-            {(!activeTurnId || hasComposerContent) && (
-              <button type="button" className="composer-send" disabled={(!draft.trim() && attachments.length === 0 && selectedSkills.length === 0) ||
+            ) : (
+              <button type="button" className="composer-send" disabled={!hasComposerContent ||
                 attachments.some(attachment => Boolean(attachment.status)) ||
                 sending || disabled || changing}
                  onClick={() => void submit()} aria-label={activeTurnId ? queueMessages ? '加入队列' : '引导当前任务' : '发送任务'}

@@ -46,7 +46,7 @@ PDF and Office updates retain page and zoom. Hidden previews stop watching.
   <img src="docs/images/review.png" alt="Changed files with line numbers and a unified diff" width="300">
 </p>
 
-Mobile attachment and conversation-index controls use 24px sizing; model controls remain 36px. The composer keeps one primary action: stop while a running turn has an empty input, then send once text, files or skills are present. A separate Stop control remains above a nonempty draft. Active-turn sends appear immediately in the native queued/Guide strip above the composer, where they can be edited, steered or disabled. The conversation-history trigger sits immediately left of the primary action. Desktop attachment/index controls also use compact sizes. See the [layout guide](docs/guide.md#responsive-layout) for viewport rules and device acceptance limits.
+Mobile attachment and conversation-index controls use 24px sizing; model controls remain 36px. The composer keeps one primary action: stop while a running turn has an empty input, then send once text, files or skills are present. Active-turn sends appear immediately in the native queued/Guide strip above the composer, where they can be edited, steered or disabled. The conversation-history trigger sits immediately left of the primary action. Desktop attachment/index controls also use compact sizes. See the [layout guide](docs/guide.md#responsive-layout) for viewport rules and device acceptance limits.
 
 </details>
 
@@ -56,7 +56,7 @@ Scrolling up prepares earlier messages without moving the conversation under you
 
 | Component | Stable release | Use |
 | --- | --- | --- |
-| Remote | [Remote **0.3.7**](https://github.com/CoralFlower325/Codex-remote/releases/tag/v0.3.7) | Signed Windows x64 and macOS Apple Silicon runtime packages for updating an existing Remote installation |
+| Remote | [Remote **0.3.8**](https://github.com/CoralFlower325/Codex-remote/releases/tag/v0.3.8) | Signed Windows x64 and macOS Apple Silicon runtime packages for updating an existing Remote installation |
 | Desktop Manager (optional) | [Desktop manager **0.3.4**](https://github.com/CoralFlower325/Codex-remote/releases/tag/manager-v0.3.4) | Windows x64 installer and macOS Apple Silicon DMG and ZIP |
 
 The manager checks each public origin separately. Enable automatic repair for the selected installation to recheck repeated failures and recover managed services while the manager is running. A single timeout does not trigger a restart. An explicit stop is respected.
