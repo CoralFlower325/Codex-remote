@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { PendingDock } from './PendingDock';
+import { pendingQuestionGroups } from '../async-questions';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { v4 as randomUUID } from 'uuid';
 
 import type {
@@ -10,6 +12,7 @@ import type {
   DirectoryView,
   PermissionView
 } from '../remote-contracts';
+import type { ThreadSession } from '../thread-session';
 import type { ChatInput, QueuedSubmission } from '../queued-messages';
 import { editableInterruptedMessage, type UserMessage } from '../message-edit';
 import { turnInput } from '../slash-commands';
@@ -29,7 +32,8 @@ type ThreadScreenActions = Pick<ConversationActions,
   'editInterruptedMessage' | 'setGoal' | 'clearGoal' | 'interruptTurn' | 'steerQueued'>;
 
 export interface ThreadScreenProps {
-  connection: Pick<ConnectionView, 'authenticated' | 'connected' | 'chatTransport'>;
+  session: ThreadSession;
+  connection: Pick<ConnectionView, 'authenticated' | 'connected' | 'chatTransport'> & Partial<Pick<ConnectionView, 'bridgeStatus'>>;
   directory: Pick<DirectoryView, 'models' | 'showArchived'>;
   permissions: Pick<PermissionView, 'permissionProfiles'>;
   conversation: ConversationView;
@@ -52,6 +56,7 @@ export interface ThreadScreenProps {
 }
 
 export function ThreadScreen({
+  session,
   connection,
   directory,
   permissions,
@@ -73,12 +78,24 @@ export function ThreadScreen({
   onOpenSideChat,
   insertRequest
 }: ThreadScreenProps) {
-  const [queueEnabled, setQueueEnabled] = useState(true);
+  const [steeringTurn, setSteeringTurn] = useState(session.steeringTurn);
+  const queueEnabled = !conversation.activeTurnId || conversation.activeTurnId !== steeringTurn;
+  const setQueueEnabled = (enabled: boolean) => {
+    session.steeringTurn = enabled ? null : conversation.activeTurnId;
+    setSteeringTurn(session.steeringTurn);
+  };
   const [optimisticQueue, setOptimisticQueue] = useState<QueuedSubmission[]>([]);
+  const [queueCount, setQueueCount] = useState(0);
+  const approvals = attention.serverRequests.filter(request => request.params.threadId === thread.id);
+  const questionCount = useMemo(() => conversation.viewingHistory ? 0 : pendingQuestionGroups(conversation.items)
+    .reduce((sum, group) => sum + group.questions.length, 0), [conversation.items, conversation.viewingHistory]);
   const [queueRefreshToken, setQueueRefreshToken] = useState(0);
   useEffect(() => {
-    if (!conversation.activeTurnId) setQueueEnabled(true);
-  }, [conversation.activeTurnId]);
+    if (conversation.threadReady && steeringTurn && conversation.activeTurnId !== steeringTurn) {
+      session.steeringTurn = null;
+      setSteeringTurn(null);
+    }
+  }, [conversation.threadReady, conversation.activeTurnId, steeringTurn, session]);
   const [editing, setEditing] = useState<UserMessage | null>(null);
   const editDisabled = !connection.connected || !conversation.threadReady || directory.showArchived ||
     Boolean(conversation.activeTurnId) || cwdChanging;
@@ -106,6 +123,9 @@ export function ThreadScreen({
         onPrefetchEarlier={actions.prefetchEarlierHistory}
         outlineTurns={conversation.outlineTurns}
         outlineError={conversation.outlineError}
+        outlineLoading={Boolean(conversation.outlineLoading)}
+        session={session}
+        ready={conversation.threadReady}
         viewingHistory={conversation.viewingHistory}
         hasNewerHistory={conversation.hasNewerHistory}
         newerHistoryCursor={conversation.newerHistoryCursor}
@@ -133,22 +153,24 @@ export function ThreadScreen({
           <button type="button" className="secondary-button" disabled={!connection.connected}
             onClick={actions.retryThreadResume}>重试连接此会话</button>
         </div>}
-        <div className="thread-pending">
-          <GoalStatus key={thread.id} goal={conversation.activeGoal}
+        <PendingDock panels={{
+          goal: { count: conversation.activeGoal ? 1 : 0, content: <GoalStatus key={thread.id} goal={conversation.activeGoal}
             disabled={!connection.connected || !conversation.threadReady || directory.showArchived ||
               attention.messageEditPending}
             onUpdate={update => actions.setGoal(thread.id, update)}
             onDelete={() => actions.clearGoal(thread.id)} onError={onError} />
-          <ApprovalDock
-            requests={attention.serverRequests.filter(request => request.params.threadId === thread.id)}
+          },
+          approvals: { count: approvals.length, content: <ApprovalDock
+            requests={approvals} disabled={!connection.connected || connection.bridgeStatus?.status !== 'ready' || !conversation.threadReady}
             onRespond={actions.respondToRequest}
             onError={onError}
           />
-          {!conversation.viewingHistory && <QuestionDock items={conversation.items}
+          },
+          questions: { count: questionCount, content: !conversation.viewingHistory && <QuestionDock items={conversation.items} drafts={session.questions}
             disabled={!connection.connected || !conversation.threadReady || directory.showArchived ||
               attention.messageEditPending || cwdChanging}
-            onSubmit={text => onSubmit(text, [], [])} onError={onError} />}
-          {!conversation.isNewThread && <QueuedMessages transport={connection.chatTransport} threadId={thread.id}
+            onSubmit={text => onSubmit(text, [], [])} onError={onError} /> },
+          queue: { count: conversation.isNewThread ? 0 : queueCount, content: !conversation.isNewThread && <QueuedMessages onCount={setQueueCount} transport={connection.chatTransport} threadId={thread.id}
             readable={connection.authenticated && !directory.showArchived}
             activeTurnId={conversation.activeTurnId}
             connected={connection.connected && conversation.threadReady && !attention.messageEditPending}
@@ -156,13 +178,12 @@ export function ThreadScreen({
             onSteerQueued={conversation.activeTurnId
               ? message => actions.steerQueued(thread.id, conversation.activeTurnId!, message)
               : undefined}
-            forceCollapsed={attention.serverRequests.some(request => request.params.threadId === thread.id)}
             queueEnabled={queueEnabled} onQueueEnabledChange={setQueueEnabled}
             optimisticMessages={optimisticQueue}
             onOptimisticSettled={clientUserMessageIds => setOptimisticQueue(current =>
               current.filter(message => !clientUserMessageIds.includes(message.clientUserMessageId)))}
-            refreshToken={queueRefreshToken} />}
-        </div>
+            refreshToken={queueRefreshToken} /> }
+        }} />
         <Composer
           {...commandProps}
           variant="thread"

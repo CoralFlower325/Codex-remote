@@ -7,7 +7,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSP
 import { createPortal } from 'react-dom';
 import { v4 as randomUUID } from 'uuid';
 import { permissionDescription, permissionLabel, type PermissionProfile } from '../../shared/permissions';
-import type { ComposerAttachment, ComposerDocumentAttachment, ContextUsage, ModelInfo, ProjectInfo, SkillInfo, SkillsResult } from '../types';
+import type { ComposerAttachment, ComposerDocumentAttachment, ComposerImageAttachment, ContextUsage, ModelInfo, ProjectInfo, SkillInfo, SkillsResult } from '../types';
 import {
   findModelInfo,
   modelDisplayName,
@@ -15,9 +15,10 @@ import {
   reasoningOptionsForModel,
   reasoningOptionsWithInherit
 } from '../workspace-model';
+import { fastTier, tierLabel, type ComposerSpeed } from '../service-tier';
 import type { DesktopModelDefaults } from '../new-thread-defaults';
 import { findSlashCommand, parseSlashQuery, slashOptions, type SlashCommandId, type SlashOption } from '../slash-commands';
-import { composerKeyboardAction, insertComposerNewline } from '../composer-keyboard';
+import { composerKeyboardAction } from '../composer-keyboard';
 import { SlashMenu } from './SlashMenu';
 import { ImagePreview } from './ImagePreview';
 import { useComposerDraft } from './ComposerDrafts';
@@ -32,6 +33,7 @@ export interface ComposerProps {
   layout: 'desktop' | 'mobile';
   model: string;
   effort: string;
+  speed?: ComposerSpeed;
   inheritedModel?: string | undefined;
   inheritedEffort?: string | undefined;
   modelLabel?: string | undefined;
@@ -68,10 +70,10 @@ export interface ComposerProps {
   onError: (error: unknown) => void;
 }
 
-export type ComposerCommandProps = Pick<ComposerProps, 'onCommand' | 'loadSkills' | 'skillScope' | 'hasSavedThread' | 'mode'>;
+export type ComposerCommandProps = Pick<ComposerProps, 'onCommand' | 'loadSkills' | 'skillScope' | 'hasSavedThread' | 'mode' | 'speed'>;
 
 export function Composer({
-  variant, layout, model, effort, inheritedModel = '', inheritedEffort = '', modelLabel, controlModelLabel, effortLabel,
+  variant, layout, model, effort, speed, inheritedModel = '', inheritedEffort = '', modelLabel, controlModelLabel, effortLabel,
   desktopModelDefaults, desktopModelDefaultsLoading = false, models, permissions, permissionProfiles, onPermissionsChange,
   projects = [], selectedProjectId = '', activeTurnId, focusRequest = 0, insertRequest,
   draftKey = variant, disabled = false, placeholder, onProjectChange,
@@ -79,7 +81,9 @@ export function Composer({
   onCommand, loadSkills, skillScope, hasSavedThread, mode, temporary = false, initialInput, queueMessages = false,
 }: ComposerProps) {
   const controlId = useId();
-  const { text: draft, attachments, skills: selectedSkills, sending, owner, recoveryNotice } = useComposerDraft(draftKey, temporary, initialInput);
+  const { text: draft, attachments, skills: selectedSkills, sending, owner, problem, recoveryNotice } = useComposerDraft(draftKey, temporary, initialInput);
+  const showProblem = (error: unknown) =>
+    owner.update(current => ({ ...current, problem: error instanceof Error ? error.message : String(error) }));
   const setDraft = (text: string) => owner.update(current => ({ ...current, text }));
   const setSending = (sending: boolean) => owner.update(current => ({ ...current, sending }));
   const setAttachments = (change: ComposerAttachment[] | ((current: ComposerAttachment[]) => ComposerAttachment[])) =>
@@ -96,7 +100,7 @@ export function Composer({
   const [focused, setFocused] = useState(false);
   const [slashDismissed, setSlashDismissed] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
-  const [menu, setMenu] = useState<'settings' | 'models' | 'permissions' | 'projects' | 'add' | null>(null);
+  const [menu, setMenu] = useState<'settings' | 'models' | 'effort' | 'speed' | 'permissions' | 'projects' | 'add' | null>(null);
   const [renderedMenu, setRenderedMenu] = useState<typeof menu>(null);
   const [popoverStyle, setPopoverStyle] = useState<CSSProperties>({});
   const draftRef = useRef(draft);
@@ -118,7 +122,10 @@ export function Composer({
   const usedTokens = contextUsage?.last.totalTokens;
   const contextPercent = contextWindow && usedTokens != null
     ? Math.min(100, Math.max(0, usedTokens / contextWindow * 100)) : null;
-  const modelInfo = findModelInfo(models, model);
+  const modelInfo = findModelInfo(models, model || inheritedModel);
+  const hasFast = Boolean(fastTier(modelInfo));
+  const speedLabel = speed?.choice === 'fast' ? '快速 Fast' : speed?.choice === 'standard' ? '标准' : '跟随桌面';
+  const settingsOpen = menu === 'models' || menu === 'settings' || menu === 'effort' || menu === 'speed';
   const effortOptions = useMemo(() => {
     const options = reasoningOptionsWithInherit(modelInfo);
     return variant === 'home' ? options.filter(option => option.value !== '') : options;
@@ -135,7 +142,8 @@ export function Composer({
   const menuLabel = activeMenu === 'add' ? '添加'
     : activeMenu === 'permissions' ? '访问权限'
       : activeMenu === 'models' ? '模型'
-        : activeMenu === 'projects' ? '项目' : '推理强度';
+        : activeMenu === 'projects' ? '项目' : activeMenu === 'settings' ? '模型设置'
+          : activeMenu === 'speed' ? '速度' : '推理强度';
   draftRef.current = draft;
   const slashQuery = parseSlashQuery(draft);
   const slashOpen = focused && Boolean(slashQuery) && !slashDismissed && !menu && !sending && !disabled;
@@ -163,39 +171,12 @@ export function Composer({
     setSlashDismissed(false);
   };
 
-  const insertNewline = () => {
-    const textarea = textareaRef.current;
-    if (!textarea) return;
-    const next = insertComposerNewline(draftRef.current, {
-      start: textarea.selectionStart ?? draftRef.current.length,
-      end: textarea.selectionEnd ?? draftRef.current.length
-    });
-    updateDraft(next.text);
-    window.requestAnimationFrame(() => {
-      const current = textareaRef.current;
-      if (!current) return;
-      current.focus({ preventScroll: true });
-      current.setSelectionRange(next.caret, next.caret);
-    });
-  };
   useEffect(() => {
     if (!insertRequest || inserted.current === insertRequest.id) return;
     inserted.current = insertRequest.id;
     updateDraft([draftRef.current, insertRequest.text].filter(Boolean).join('\n'));
     textareaRef.current?.focus({ preventScroll: true });
   }, [insertRequest]);
-  useEffect(() => {
-    const textarea = textareaRef.current;
-    if (layout !== 'mobile' || !textarea) return;
-    const beforeInput = (event: InputEvent) => {
-      if (!event.cancelable || event.isComposing ||
-          (event.inputType !== 'insertLineBreak' && event.inputType !== 'insertParagraph')) return;
-      event.preventDefault();
-      insertNewline();
-    };
-    textarea.addEventListener('beforeinput', beforeInput);
-    return () => textarea.removeEventListener('beforeinput', beforeInput);
-  }, [layout, draftKey, temporary]);
   useEffect(() => {
     setSlashIndex(Math.max(0, options.findIndex((option) => !option.disabledReason)));
   }, [draft, skills, hasSavedThread, activeTurnId]);
@@ -233,6 +214,23 @@ export function Composer({
         ? { ...attachment, status: 'failed' as const, error: message } : entry));
     }
   };
+  const readImage = async (image: ComposerImageAttachment, file: File) => {
+    const replace = (replacement: ComposerImageAttachment) => setAttachments(current =>
+      current.map(entry => entry.id === image.id ? replacement : entry));
+    try {
+      if (!file.size || file.size > 10 * 1024 * 1024) throw new Error('图片不能为空或超过 10 MB。');
+      const url = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        const failed = () => reject(new Error('图片读取失败'));
+        reader.onload = () => typeof reader.result === 'string' && reader.result ? resolve(reader.result) : failed();
+        reader.onerror = reader.onabort = failed;
+        reader.readAsDataURL(file);
+      });
+      replace({ id: image.id, name: file.name, kind: 'image', url });
+    } catch (error) {
+      replace({ ...image, status: 'failed', file, error: error instanceof Error ? error.message : '图片读取失败' });
+    }
+  };
   const addFiles = async (files: FileList | null) => {
     const input = fileRef.current;
     const folder = folderRef.current;
@@ -251,18 +249,13 @@ export function Composer({
         if (!file.type.startsWith('image/')) {
           throw new Error(`${file.name} 的格式不受支持；请选择图片、PDF、Office、文本或代码文件。`);
         }
-        if (file.size > 10 * 1024 * 1024) throw new Error('单张图片不能超过 10 MB。');
-        const url = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result));
-          reader.onerror = () => reject(new Error(`无法读取 ${file.name}`));
-          reader.readAsDataURL(file);
-        });
-        setAttachments(current => [...current, { id: randomUUID(), name: file.name, url }]);
+        const image: ComposerImageAttachment = { id: randomUUID(), kind: 'image', name: file.name, url: '', status: 'reading' };
+        setAttachments(current => [...current, image]);
+        await readImage(image, file);
       }));
       const failed = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
-      if (failed) onError(failed.reason);
-    } catch (error) { onError(error); }
+      if (failed) showProblem(failed.reason);
+    } catch (error) { showProblem(error); }
     finally {
       if (input) input.value = '';
       if (folder) folder.value = '';
@@ -332,7 +325,7 @@ export function Composer({
       if (!trigger) return;
       const rect = trigger.getBoundingClientRect();
       const alignStart = menu === 'permissions' || menu === 'projects' || menu === 'add';
-      const width = Math.min(menu === 'add' ? 352 : alignStart ? 296 : 224, window.innerWidth - 24);
+      const width = Math.min(menu === 'add' ? 352 : alignStart ? 296 : 276, window.innerWidth - 24);
       setPopoverStyle({
         position: 'fixed',
         left: Math.max(12, Math.min(alignStart ? rect.left : rect.right - width, window.innerWidth - width - 12)),
@@ -385,8 +378,13 @@ export function Composer({
     }
   };
 
+  const attachmentsPending = () => {
+    if (!owner.get().attachments.some(attachment => attachment.status)) return false;
+    onError(new Error('请等待附件处理完成，或重试、移除失败的附件。'));
+    return true;
+  };
   const chooseSlash = async (option: SlashOption) => {
-    if (commandRunningRef.current || option.disabledReason || disabled) return;
+    if (commandRunningRef.current || option.disabledReason || disabled || attachmentsPending()) return;
     const source = draftRef.current;
     const query = parseSlashQuery(source);
     if (!query) return;
@@ -423,7 +421,7 @@ export function Composer({
             if (!entry || entry.allowed === false) throw new Error('没有可用的匹配权限，请使用 /permissions 选择。');
             await onPermissionsChange(entry.id);
           }
-        } else setMenu(command === 'model' ? 'models' : command === 'reasoning' ? 'settings' : 'permissions');
+        } else setMenu(command === 'model' ? 'models' : command === 'reasoning' ? 'effort' : 'permissions');
       } else {
         await onCommand(command, query.argument.trim());
       }
@@ -446,7 +444,7 @@ export function Composer({
 
   const beginGoal = () => {
     setMenu(null);
-    updateDraft('/goal ');
+    if (!draftRef.current.startsWith('/goal ')) updateDraft(`/goal ${draftRef.current}`);
     window.requestAnimationFrame(() => textareaRef.current?.focus());
   };
 
@@ -458,7 +456,7 @@ export function Composer({
       return;
     }
     setMenu(null);
-    updateDraft('请绘制：');
+    if (!draftRef.current.startsWith('请绘制：')) updateDraft(`请绘制：${draftRef.current}`);
     window.requestAnimationFrame(() => textareaRef.current?.focus());
   };
 
@@ -484,6 +482,7 @@ export function Composer({
       if (changingRef.current) onError(new Error('模型设置仍在保存，请稍候再发送。'));
       return;
     }
+    if (attachmentsPending()) return;
     const query = parseSlashQuery(submitted.text);
     if (query) {
       const exact = findSlashCommand(query.name);
@@ -498,16 +497,14 @@ export function Composer({
       return;
     }
     if (!text && submitted.attachments.length === 0 && submitted.skills.length === 0) return;
-    if (submitted.attachments.some(attachment => attachment.kind === 'document' && attachment.status)) {
-      onError(new Error('请等待附件上传完成，或重试、移除上传失败的附件。')); return;
-    }
     setSending(true);
     try {
       await retainDocuments(submitted.attachments);
       await onSubmit(text, submitted.attachments, submitted.skills, submitted);
       owner.update(current => submittedComposerDraft(current, submitted));
     } catch (error) {
-      onError(error);
+      // A transferred draft now owns the failure on the created thread.
+      if (owner.get().sending) showProblem(error);
     } finally {
       setSending(false);
     }
@@ -557,9 +554,9 @@ export function Composer({
             }}
           >
             <div className="popover-heading">
-              {activeMenu === 'models' && (
-                <button type="button" className="icon-button icon-button--small" aria-label="返回推理强度"
-                  title="返回推理强度" onClick={() => setMenu('settings')}><ArrowLeft size={15} /></button>
+              {(activeMenu === 'models' || activeMenu === 'speed' || activeMenu === 'effort') && (
+                <button type="button" className="icon-button icon-button--small" aria-label="返回模型设置"
+                  title="返回模型设置" onClick={() => setMenu('settings')}><ArrowLeft size={15} /></button>
               )}
               {activeMenu !== 'add' && <span>{menuLabel}</span>}
               {layout === 'mobile' && <button type="button" className="icon-button" aria-label="关闭菜单" onClick={closeMenu}><X size={18} /></button>}
@@ -569,7 +566,39 @@ export function Composer({
               onChooseFile={chooseFile} onChooseFolder={chooseFolder} onGoal={beginGoal}
               onPlan={togglePlan} onDrawing={beginDrawing} onSkill={addSkill}
               onRetrySkills={() => setSkillsRequest(value => value + 1)} /> : <div className="model-list">
-              {activeMenu === 'projects' ? (
+              {activeMenu === 'settings' ? <>
+                <button type="button" role="menuitem" className="model-submenu-button" onClick={() => setMenu('models')}>
+                  <span>模型</span><span className="model-submenu-value">{displayModel}</span><ChevronRight size={15} />
+                </button>
+                <button type="button" role="menuitem" className="model-submenu-button" onClick={() => setMenu('effort')}>
+                  <span>推理强度</span><span className="model-submenu-value">{displayEffort}</span><ChevronRight size={15} />
+                </button>
+                {speed && <button type="button" role="menuitem" className="model-submenu-button" onClick={() => setMenu('speed')}>
+                  <span>速度</span><span className="model-submenu-value">{speedLabel}</span><ChevronRight size={15} />
+                </button>}
+              </> : activeMenu === 'speed' && speed ? <>
+                <button type="button" role="menuitemradio" className="model-option" aria-checked={speed.choice === 'follow'}
+                  disabled={changing || variant === 'thread' && speed.desktop === undefined}
+                  onClick={() => void changeSetting(() => speed.onChange('follow'))}>
+                  <span className="model-option-copy"><span>跟随桌面</span>
+                    <small>{speed.desktop === undefined ? variant === 'home' ? '创建时由桌面决定' : '未读取到项目默认速度'
+                      : `项目默认：${tierLabel(speed.desktop)}`}</small></span>
+                  {speed.choice === 'follow' && <Check size={15} aria-hidden="true" />}
+                </button>
+                <button type="button" role="menuitemradio" className="model-option" aria-checked={speed.choice === 'standard'}
+                  disabled={changing} onClick={() => void changeSetting(() => speed.onChange('standard'))}>
+                  <span>标准</span>{speed.choice === 'standard' && <Check size={15} aria-hidden="true" />}
+                </button>
+                {hasFast && <button type="button" role="menuitemradio" className="model-option" aria-checked={speed.choice === 'fast'}
+                  disabled={changing} onClick={() => void changeSetting(() => speed.onChange('fast'))}>
+                  <span className="model-option-copy"><span>快速 Fast</span><small>优先处理，可能消耗更多用量</small></span>
+                  {speed.choice === 'fast' && <Check size={15} aria-hidden="true" />}
+                </button>}
+                {!hasFast && <p className="settings-note model-menu-note">当前模型未提供快速档位。</p>}
+                {variant === 'thread' && <p role="status" className="settings-note model-menu-note">
+                  下轮所选：{speedLabel} · 桌面回报：{tierLabel(speed.confirmed)}
+                </p>}
+              </> : activeMenu === 'projects' ? (
                 <>
                   <button type="button" role="menuitemradio" className="model-option project-option"
                     aria-checked={!selectedProjectId} onClick={() => void changeSetting(() => onProjectChange?.(''))}>
@@ -634,17 +663,28 @@ export function Composer({
                   </button>))}
               </>}
             </div>}
-            {activeMenu === 'settings' && <p className="settings-note model-menu-note">推理强度影响思考深度、响应时间和用量；可用档位由当前模型决定。</p>}
-            {activeMenu === 'settings' && effortOptions.length === 1 &&
-              <p className="settings-note model-menu-note">当前模型目录未返回可用推理档位，请稍后重试同步。</p>}
-            {activeMenu === 'settings' && (
-              <button type="button" role="menuitem" className="model-submenu-button" onClick={() => setMenu('models')}>
-                <span>模型</span><span className="model-submenu-value">{displayModel}</span><ChevronRight size={15} />
-              </button>
-            )}
+            {activeMenu === 'settings' && <p className="settings-note model-menu-note">可用档位由当前模型决定。</p>}
+            {activeMenu === 'effort' && <p className="settings-note model-menu-note">
+              {modelInfo?.supportedReasoningEfforts?.length ? '推理强度影响思考深度、响应时间和用量。' : '当前模型未返回可用推理档位。'}
+            </p>}
           </div>
         </>,
         document.body
+      )}
+      {problem && <div className="error-banner draft-error" role="alert">
+        <span>{problem}</span>
+        <button type="button" aria-label="关闭错误提示" onClick={() => owner.update(current => ({ ...current, problem: undefined }))}>
+          <X size={14} />
+        </button>
+      </div>}
+      {activeTurnId && onStop && hasComposerContent && (
+        <div className="composer-running">
+          <span>{queueMessages ? '将加入队列' : '引导当前任务'}</span>
+          <button type="button" disabled={stopping} aria-label="停止任务" onClick={() => void stop()}>
+            {stopping ? <LoaderCircle size={13} className="spin" /> : <Square size={10} fill="currentColor" />}
+            停止任务
+          </button>
+        </div>
       )}
       {recoveryNotice && <div className="draft-recovery-notice" role="status">
         <span>{recoveryNotice}</span><button type="button" className="icon-button" title="关闭提示" aria-label="关闭草稿提示"
@@ -672,6 +712,22 @@ export function Composer({
               {attachment.status === 'failed' && <button type="button" className="icon-button" title="重试上传"
                 aria-label={`重试上传 ${attachment.name}`} onClick={() => void upload(attachment)}><RotateCw size={15} /></button>}
               <button type="button" className="icon-button" title="移除附件" aria-label={`移除 ${attachment.name}`}
+                onClick={() => setAttachments(current => current.filter(entry => entry.id !== attachment.id))}><X size={15} /></button>
+            </div>
+          ) : attachment.status ? (
+            <div className="composer-document" key={attachment.id}>
+              <div className="composer-document-label">
+                <span title={attachment.name}>{attachment.name}</span>
+                <small role="status">{attachment.status === 'reading' ? '正在读取图片' : attachment.error}</small>
+              </div>
+              {attachment.status === 'reading' ? <LoaderCircle size={15} className="spin" /> :
+                <button type="button" className="icon-button" aria-label={`重试读取 ${attachment.name}`} onClick={() => {
+                  if (!attachment.file) return;
+                  const next = { ...attachment, status: 'reading' as const };
+                  setAttachments(current => current.map(entry => entry.id === next.id ? next : entry));
+                  void readImage(next, attachment.file);
+                }}><RotateCw size={15} /></button>}
+              <button type="button" className="icon-button" aria-label={`移除 ${attachment.name}`}
                 onClick={() => setAttachments(current => current.filter(entry => entry.id !== attachment.id))}><X size={15} /></button>
             </div>
           ) : <div className="composer-image" key={attachment.id}>
@@ -709,6 +765,15 @@ export function Composer({
             setMenu(null);
           }}
           onKeyDown={(event) => {
+            if (event.key === 'Escape' && !event.nativeEvent.isComposing && !sending) {
+              const prefix = ['/goal ', '请绘制：'].find(value => draftRef.current.startsWith(value));
+              if (prefix) {
+                event.preventDefault(); event.stopPropagation();
+                updateDraft(draftRef.current.slice(prefix.length));
+                setSlashDismissed(true);
+                return;
+              }
+            }
             const action = composerKeyboardAction({
               layout,
               key: event.key,
@@ -723,10 +788,17 @@ export function Composer({
               void submit();
               return;
             }
-            if (action === 'newline') {
+            // Native textarea editing preserves composition, selection and undo/redo history.
+            if (action === 'newline') return;
+            if (action === 'complete-slash') {
+              const option = options[slashIndex];
+              if (!option || option.disabledReason || !slashQuery) return;
+              const name = option.command ?? option.skill?.name;
+              if (!name) return;
+              const completion = `/${name} ${skillsOnly ? '' : slashQuery.argument}`;
+              if (completion === draftRef.current) return;
               event.preventDefault();
-              event.stopPropagation();
-              insertNewline();
+              updateDraft(completion);
               return;
             }
             if (action === 'dismiss-slash') {
@@ -759,7 +831,7 @@ export function Composer({
             {mode === 'plan' && <button type="button" className="composer-plan" title="退出计划模式"
               aria-label="退出计划模式" disabled={sending || disabled || Boolean(activeTurnId)}
               onClick={() => void onCommand('plan', 'off').catch(onError)}><ListTodo size={14} /><span>计划</span><X size={12} /></button>}
-            {variant === 'home' && projects.length > 0 && (
+            {variant === 'home' && (projects.length > 0 || Boolean(selectedProjectId)) && (
               <button type="button" ref={projectButtonRef} className="project-picker"
                 aria-label="选择项目" aria-haspopup="menu" aria-expanded={menu === 'projects'}
                 title={projects.find((project) => project.id === selectedProjectId)?.name ?? '选择项目'}
@@ -780,12 +852,13 @@ export function Composer({
               <ChevronDown size={12} aria-hidden="true" />
             </button>
             <button type="button" className="composer-setting" ref={settingsButtonRef}
-              aria-haspopup="menu" aria-expanded={menu === 'settings' || menu === 'models'}
+              aria-haspopup="menu" aria-expanded={settingsOpen}
               disabled={changing || models.length === 0 && variant !== 'home'}
-              onClick={() => setMenu((current) => current === 'settings' || current === 'models' ? null : 'settings')}
-              aria-label={`${displayModel}，${displayEffort}`}
+              onClick={() => setMenu(settingsOpen ? null : 'settings')}
+              aria-label={`${displayModel}，${displayEffort}${speed ? `，速度：${speedLabel}` : ''}`}
               title={`${modelInfo?.description || displayModel}\n推理强度：${displayEffort}；影响思考深度、响应时间和用量。`}>
               <span>{compactModel}</span>
+              {speed?.choice === 'fast' && hasFast && <span className="composer-fast">Fast</span>}
               {compactEffort && <span className="composer-effort">{compactEffort}</span>}
               <ChevronDown size={13} aria-hidden="true" />
             </button>
@@ -807,9 +880,9 @@ export function Composer({
                 {stopping ? <LoaderCircle size={16} className="spin" /> : <Square size={13} fill="currentColor" />}
               </button>
             )}
-            {(!activeTurnId || hasComposerContent || sending) && (
+            {(!activeTurnId || hasComposerContent) && (
               <button type="button" className="composer-send" disabled={(!draft.trim() && attachments.length === 0 && selectedSkills.length === 0) ||
-                attachments.some(attachment => attachment.kind === 'document' && Boolean(attachment.status)) ||
+                attachments.some(attachment => Boolean(attachment.status)) ||
                 sending || disabled || changing}
                  onClick={() => void submit()} aria-label={activeTurnId ? queueMessages ? '加入队列' : '引导当前任务' : '发送任务'}
                  title={activeTurnId ? queueMessages ? '加入队列' : '引导当前任务' : '发送任务'}>

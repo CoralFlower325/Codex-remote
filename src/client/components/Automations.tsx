@@ -162,6 +162,12 @@ export function Automations({ models, projects, onClose, onOpenThread }: {
     finally { busy.current = false; if (mounted.current) setSaving(false); }
   };
 
+  function mayClose() {
+    if (busy.current) return false;
+    if (!editing || JSON.stringify(draft) === JSON.stringify(draftFrom(editing === 'new' ? undefined : editing))) return true;
+    return window.confirm('自动任务有未保存的内容。确定放弃这些修改？');
+  }
+
   const selectedModel = findModelInfo(models, draft.model);
   const efforts = selectedModel?.supportedReasoningEfforts?.map(entry => entry.reasoningEffort)
     ?? ['low', 'medium', 'high', 'xhigh'];
@@ -173,7 +179,7 @@ export function Automations({ models, projects, onClose, onOpenThread }: {
 
   return (
     <dialog ref={dialog} className="automations-dialog" aria-label="自动任务"
-      onClose={onClose} onCancel={event => { if (busy.current) event.preventDefault(); }}>
+      onClose={onClose} onCancel={event => { if (!mayClose()) event.preventDefault(); }}>
       <header className="automations-header">
         <strong><CalendarClock size={17} />自动任务</strong>
         <button type="button" className="icon-button" aria-label="刷新自动任务" title="刷新"
@@ -181,7 +187,7 @@ export function Automations({ models, projects, onClose, onOpenThread }: {
           <RefreshCw size={16} className={checking ? 'spin' : ''} /></button>
         <button type="button" className="icon-button" aria-label="关闭自动任务"
           disabled={Boolean(busyId) || saving}
-          onClick={() => dialog.current?.close()}><X size={18} /></button>
+          onClick={() => { if (mayClose()) dialog.current?.close(); }}><X size={18} /></button>
       </header>
       {error && automations !== null && <div className="automations-error" role="alert">{error}</div>}
       <div className="automations-native">Codex Desktop · {timeZone ?? '主机时区'}</div>
@@ -372,7 +378,7 @@ export function Automations({ models, projects, onClose, onOpenThread }: {
             <span>启用自动任务</span>
           </label>
           <div className="automations-editor-actions">
-            <button type="button" onClick={() => setEditing(null)}>取消</button>
+            <button type="button" onClick={() => { if (mayClose()) setEditing(null); }}>取消</button>
             <button type="submit" className="automations-save" disabled={saving}>
               {saving ? '保存中…' : editing === 'new' ? '创建' : '保存'}
             </button>

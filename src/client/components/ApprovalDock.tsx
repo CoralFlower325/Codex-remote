@@ -6,50 +6,68 @@ import { approvalDecisions, commandApprovalOptions, permissionApprovalResponse, 
 import type { ServerRequest } from '../types';
 
 interface ApprovalDockProps {
+  disabled?: boolean;
   requests: ServerRequest[];
   onRespond: (request: ServerRequest, result: unknown) => Promise<void>;
   onError: (error: unknown) => void;
 }
 
-export function ApprovalDock({ requests, onRespond, onError }: ApprovalDockProps) {
+export function ApprovalDock({ requests, onRespond, onError, disabled }: ApprovalDockProps) {
+  const [selected, select] = useState<ServerRequest['requestId']>();
   if (requests.length === 0) return null;
+  const current = Math.max(0, requests.findIndex(request => request.requestId === selected));
   return (
     <section className="approval-dock" aria-label="等待中的审批">
-      {requests.map((request) => (
-        <ApprovalCard key={String(request.requestId)} request={request} onRespond={onRespond} onError={onError} />
+      {requests.length > 1 && <div className="approval-steps">
+        <button type="button" disabled={!current} onClick={() => select(requests[current - 1]?.requestId)}>上一项</button>
+        <span>{current + 1} / {requests.length}</span>
+        <button type="button" disabled={current === requests.length - 1}
+          onClick={() => select(requests[current + 1]?.requestId)}>下一项</button>
+      </div>}
+      {requests.map((request, index) => (
+        <div key={String(request.requestId)} hidden={index !== current}>
+          {(disabled || request.stale) && <p role="status" className="approval-wait">等待重新连接并核对审批…</p>}
+          <ApprovalCard request={request} disabled={Boolean(disabled || request.stale)} onRespond={onRespond} onError={onError} />
+        </div>
       ))}
     </section>
   );
 }
 
 function ApprovalCard({
-  request,
+  request, disabled,
   onRespond,
   onError
 }: {
   request: ServerRequest;
+  disabled: boolean;
   onRespond: (request: ServerRequest, result: unknown) => Promise<void>;
   onError: (error: unknown) => void;
 }) {
-  const [working, setWorking] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setWorking] = useState(false);
+  const working = disabled || busy;
   const responding = useRef(false);
   const respond = async (result: unknown) => {
-    if (responding.current) return;
+    if (disabled || responding.current) return;
     responding.current = true;
     setWorking(true);
+    setProblem(null);
     try {
       await onRespond(request, result);
     } catch (error) {
-      onError(error);
+      setProblem(error instanceof Error ? error.message : String(error));
     } finally {
       responding.current = false;
       setWorking(false);
     }
   };
 
+  const failure = problem && <p role="alert" className="question-error">{problem}</p>;
   if (request.method === 'item/commandExecution/requestApproval') {
     return (
       <div className="approval-card">
+        {failure}
         <ApprovalHeading
           icon={<CircleAlert size={17} />}
           title="允许运行命令？"
@@ -73,6 +91,7 @@ function ApprovalCard({
   if (request.method === 'item/fileChange/requestApproval') {
     return (
       <div className="approval-card">
+        {failure}
         <ApprovalHeading
           icon={<FileCode2 size={17} />}
           title="允许修改文件？"
@@ -90,6 +109,7 @@ function ApprovalCard({
       | undefined;
     return (
       <div className="approval-card">
+        {failure}
         <ApprovalHeading
           icon={<ShieldCheck size={17} />}
           title="允许额外权限？"
@@ -105,7 +125,7 @@ function ApprovalCard({
   }
 
   if (request.method === 'item/tool/requestUserInput') {
-    return <UserInputApproval request={request} working={working} onRespond={respond} />;
+    return <>{failure}<UserInputApproval request={request} working={working} onRespond={respond} /></>;
   }
 
   return (

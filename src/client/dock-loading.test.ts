@@ -300,6 +300,46 @@ function elements(tree: any): any[] {
   return [tree, ...[tree.props?.children].flat(Infinity).flatMap(elements)];
 }
 
+describe('queued steering cleanup', () => {
+  it('continues only deletion after a remount, failure and negative acknowledgement', async () => {
+    let complete!: () => void;
+    const steer = vi.fn(() => new Promise<void>(resolve => { complete = resolve; }));
+    const rpc = vi.fn().mockRejectedValueOnce(new Error('rejected'))
+      .mockResolvedValueOnce({ deleted: false }).mockResolvedValueOnce({ deleted: true });
+    const read = vi.fn(() => json({ data: rpc.mock.calls.length < 3 ? [queued] : [] }));
+    vi.stubGlobal('fetch', read);
+    const transport = { rpc, watch: vi.fn(), subscribe: () => () => {} };
+    let dock: ReturnType<typeof QueuedMessages>;
+    const mount = async () => {
+      scope = new hooks.Scope();
+      scope.root = () => {
+        dock = QueuedMessages({
+          transport, threadId: 'cleanup', activeTurnId: 'active',
+          connected: true, readable: true, onError: vi.fn(), onOpenSideChat: vi.fn(), onSteerQueued: steer,
+          queueEnabled: true, onQueueEnabledChange: vi.fn()
+        });
+      };
+      scope.render();
+      await settle();
+    };
+    const button = () => elements(dock).find(node => node.props?.className === 'queued-steer');
+    await mount();
+    button().props.onClick(); button().props.onClick();
+    scope.dispose();
+    await mount();
+    expect(button().props.disabled).toBe(true);
+    complete(); await settle();
+    for (let index = 0; index < 2; index++) {
+      expect(button().props.children).toBe('重试移除');
+      button().props.onClick(); await settle();
+    }
+    expect(button()).toBeUndefined();
+    expect(steer).toHaveBeenCalledOnce();
+    expect(rpc.mock.calls.map(call => call[0])).toEqual(Array(3).fill('thread/queue/delete'));
+    expect(read.mock.calls.length).toBeGreaterThanOrEqual(4);
+  });
+});
+
 describe('native question interaction', () => {
   it('requires explicit choices and preserves multiline drafts on failure', async () => {
     const onSubmit = vi.fn().mockRejectedValueOnce(new Error('Disconnected')).mockResolvedValueOnce(undefined);
@@ -340,6 +380,34 @@ describe('native question interaction', () => {
     ]);
     expect(card.props.role).toBe('status');
   });
+  it('restores a failed answer in its own group after switching away and clears it on success', async () => {
+    const drafts = new Map();
+    const onError = vi.fn();
+    const onSubmit = vi.fn().mockRejectedValueOnce(new Error('Failed here')).mockResolvedValueOnce(undefined);
+    let card!: ReturnType<typeof QuestionCard>;
+    const mount = (id: string) => {
+      scope = new hooks.Scope();
+      scope.root = () => {
+        card = QuestionCard({ group: { id, questions: [{ id: questionItemId('test', 0), title: 'Details?', options: null }] },
+          drafts, disabled: false, onSubmit, onError });
+      };
+      scope.render();
+    };
+    const input = () => elements(card).find(node => node.type === 'textarea');
+    const submit = () => elements(card).find(node => node.props?.className === 'primary-button').props.onClick();
+    mount('first');
+    input().props.onChange({ target: { value: 'original' } });
+    scope.render(); submit(); await settle();
+    scope.dispose(); mount('second');
+    expect(input().props.value).toBe('');
+    expect(onError).not.toHaveBeenCalled();
+    scope.dispose(); mount('first');
+    expect(input().props.value).toBe('original');
+    expect(elements(card).some(node => node.props?.children === 'Failed here')).toBe(true);
+    submit(); await settle();
+    expect(drafts.get('first').answers).toEqual({});
+  });
+
   it('sends native replies directly with expectedTurnId, never as a queued message', async () => {
     const f = fixture(() => new Promise(() => {}));
     const sent: any[] = [];

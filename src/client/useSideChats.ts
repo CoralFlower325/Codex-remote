@@ -10,9 +10,13 @@ import { collaborationMode } from './slash-commands';
 import { api } from './api';
 import { conversationEvent, type ChatViewState } from './conversation-state';
 import { isSideConversationThread } from '../shared/thread-source';
+import { tierPatch, type SpeedChoice } from './service-tier';
 import { sideChatAction } from './side-chat-actions';
 
-export type SideChat = ChatViewState & { desktop?: boolean; settingsRevision?: number };
+export type SideChat = ChatViewState & {
+  desktop?: boolean; settingsRevision?: number;
+  speedChoice?: SpeedChoice; requestedTier?: string | null | undefined; serviceTier?: string | null;
+};
 export interface SideChatAdoptionRequest { id: number; chatId: string }
 export interface SideChatsController {
   chats: SideChat[];
@@ -21,7 +25,7 @@ export interface SideChatsController {
     Partial<Pick<SideChat, 'cwd' | 'projectId' | 'sourceThreadId' | 'initialInput' | 'modelProvider'>>): string;
   patch(id: string, changes: Partial<SideChat>): void;
   send(id: string, input: ChatInput): Promise<void>;
-  close(id: string): Promise<boolean>;
+  close(id: string, confirmedTurnId?: string): Promise<boolean>;
 }
 
 function hasSideConversationBoundary(thread: Thread): boolean {
@@ -112,13 +116,14 @@ export function mergeDesktopSideChatSnapshot(chat: SideChat, thread: Thread, bas
 
 export function sideChatEvent(chat: SideChat, method: string, params: Record<string, unknown>): SideChat {
   const next = conversationEvent(chat, method, params);
-  if (chat.desktop && params.threadId === chat.threadId && method === 'thread/settings/updated') {
+  if (params.threadId === chat.threadId && method === 'thread/settings/updated') {
     const settings = params.threadSettings as (PermissionSettings & {
-      model?: string; effort?: string | null; collaborationMode?: CollaborationMode
+      model?: string; effort?: string | null; serviceTier?: string | null; collaborationMode?: CollaborationMode
     }) | undefined;
     if (!settings) return next;
+    if (!chat.desktop) return { ...next, ...tierPatch(settings.serviceTier) };
     const permissions = permissionProfileId(settings);
-    return { ...next, settingsRevision: (chat.settingsRevision ?? 0) + 1,
+    return { ...next, ...tierPatch(settings.serviceTier), settingsRevision: (chat.settingsRevision ?? 0) + 1,
       ...(settings.model != null ? { model: settings.model } : {}),
       ...(settings.effort !== undefined ? { effort: settings.effort ?? '' } : {}),
       ...(settings.collaborationMode ? { mode: settings.collaborationMode.mode } : {}),
@@ -145,7 +150,7 @@ export function useSideChats(transport: ChatTransport, connected: boolean): Side
     setChats(chatsRef.current);
   }, []);
   const patch = useCallback((id: string, changes: Partial<SideChat>) => {
-    const settingsChanged = ['model', 'effort', 'permissions', 'mode'].some(key => key in changes);
+    const settingsChanged = ['model', 'effort', 'permissions', 'mode', 'speedChoice'].some(key => key in changes);
     update(current => current.map(chat => chat.id === id ? { ...chat, ...changes,
       ...(chat.desktop && settingsChanged ? { settingsRevision: (chat.settingsRevision ?? 0) + 1 } : {}) } : chat));
   }, [update]);
@@ -316,18 +321,19 @@ export function useSideChats(transport: ChatTransport, connected: boolean): Side
     const existing = creatingRef.current.get(id);
     if (existing) return existing;
     const creation = (async () => {
-      const result = await transport.rpc<{ thread: Thread; model?: string }>(
+      const result = await transport.rpc<{ thread: Thread; model?: string; serviceTier?: string | null }>(
         chat.sourceThreadId ? 'thread/fork' : 'thread/start', {
           ...(chat.sourceThreadId ? { threadId: chat.sourceThreadId, excludeTurns: true } : {}),
           threadSource: 'codex_remote',
           ephemeral: true, ...(chat.cwd ? { cwd: chat.cwd } : {}),
           ...(chat.projectId ? { projectId: chat.projectId } : {}),
+          ...tierPatch(chat.requestedTier),
           ...(chat.model ? { model: chat.model } : {}),
           ...(chat.effort ? { config: { model_reasoning_effort: chat.effort } } : {}),
           ...(chat.permissions ? permissionProfileUpdate(chat.permissions) : {})
         });
       update(current => current.map(entry => entry.id === id ? {
-        ...entry, threadId: result.thread.id, model: entry.model || result.model || result.thread.model || ''
+        ...entry, ...tierPatch(result.serviceTier), threadId: result.thread.id, model: entry.model || result.model || result.thread.model || ''
       } : entry));
       watch();
       return result.thread.id;
@@ -336,13 +342,24 @@ export function useSideChats(transport: ChatTransport, connected: boolean): Side
     return creation;
   }
 
+  const sending = useRef(new Set<string>());
   async function send(id: string, input: ChatInput) {
+    if (sending.current.has(id) || chatsRef.current.find(entry => entry.id === id)?.closing) {
+      throw new Error('侧边聊天正在处理请求，请稍后重试。');
+    }
+    sending.current.add(id);
+    try { await sendInput(id, input); }
+    finally { sending.current.delete(id); }
+  }
+
+  async function sendInput(id: string, input: ChatInput) {
     const threadId = await ensureThread(id);
     const chat = chatsRef.current.find(entry => entry.id === id);
     if (!chat || chat.closing || chat.unavailable) return;
     patch(id, { error: null });
     const mode: CollaborationMode = collaborationMode(chat.mode, chat.model, chat.effort);
     const action = sideChatAction(threadId, input, chat.activeTurnId, {
+      ...tierPatch(chat.requestedTier),
       ...(chat.model ? { model: chat.model } : {}), ...(chat.effort ? { effort: chat.effort } : {}),
       ...(chat.permissions ? permissionProfileUpdate(chat.permissions) : {}),
       collaborationMode: mode
@@ -373,13 +390,19 @@ export function useSideChats(transport: ChatTransport, connected: boolean): Side
     }));
   }
 
-  async function close(id: string) {
+  async function close(id: string, confirmedTurnId?: string) {
+    if (chatsRef.current.find(entry => entry.id === id)?.closing) return false;
+    if (sending.current.has(id)) {
+      patch(id, { error: '正在发送，请等待结果后再关闭；也可以先收起检查器。' });
+      return false;
+    }
     patch(id, { closing: true });
     try {
       await creatingRef.current.get(id);
       const chat = chatsRef.current.find(entry => entry.id === id);
       if (chat?.threadId && chat.desktop) closedDesktopRef.current.add(chat.threadId);
       if (chat?.threadId && !chat.desktop) {
+        if (chat.activeTurnId && chat.activeTurnId !== confirmedTurnId) throw new Error('当前任务已变化，请重新确认是否停止。');
         if (chat.activeTurnId) await transport.rpc('turn/interrupt', { threadId: chat.threadId, turnId: chat.activeTurnId });
         await transport.rpc('thread/unsubscribe', { threadId: chat.threadId });
       }

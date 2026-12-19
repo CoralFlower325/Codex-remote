@@ -219,3 +219,20 @@ export function restoreReadingAnchor(stream: HTMLElement, inner: HTMLElement, an
   anchor.scrollTop = stream.scrollTop;
   return true;
 }
+
+/** No retained DOM references: usable after the original timeline has unmounted. */
+export function visibleMessage(stream: HTMLElement | null, inner: HTMLElement | null) {
+  if (!stream || !inner) return null;
+  const viewport = stream.getBoundingClientRect();
+  const nodes = inner.querySelectorAll<HTMLElement>('[data-message-id][data-turn-id]');
+  let low = 0, high = nodes.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (nodes[middle]!.getBoundingClientRect().bottom <= viewport.top + 1) low = middle + 1;
+    else high = middle;
+  }
+  const node = nodes[low] ?? nodes[low - 1];
+  if (!node?.dataset.turnId || !node.dataset.messageId) return null;
+  return { turnId: node.dataset.turnId, itemId: node.dataset.messageId,
+    offset: node.getBoundingClientRect().top - viewport.top };
+}

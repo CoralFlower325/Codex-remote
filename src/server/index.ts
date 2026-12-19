@@ -461,6 +461,9 @@ codexBridge.on('status', (status) => {
   }
   bridgeWasReady = status === 'ready';
   broadcast({ type: 'bridge.status', status });
+  if (status === 'ready') {
+    broadcast({ type: 'server.request.snapshot', requests: codexBridge.getPendingServerRequests() });
+  }
 });
 codexBridge.on('resolved', (requestId) => broadcast({ type: 'server.request.resolved', requestId }));
 codexBridge.on('stderr', (message: string) => {

@@ -54,6 +54,21 @@ describe('durable browser action identities', () => {
     }
   });
 
+  it('releases only the checked action after connection loss and reload', async () => {
+    const { actionIntent } = await import('./action-intents');
+    const a = actionIntent('turn/start', { threadId: 'a', input })!;
+    const b = actionIntent('thread/queue/add', { threadId: 'b', input })!;
+    b.markUncertain();
+    vi.resetModules();
+    const after = await import('./action-intents');
+    expect(after.unconfirmedActions().map(entry => entry.threadId)).toEqual(['a', 'b']);
+    after.releaseCheckedAction(b.id);
+    expect(after.unconfirmedActions().map(entry => entry.threadId)).toEqual(['a']);
+    expect(after.actionIntent('turn/start', { threadId: 'a', input })!.id).toBe(a.id);
+    expect(after.actionIntent('thread/queue/add', { threadId: 'b', input })!.id).not.toBe(b.id);
+    expect([...storage.values()].join('')).not.toContain('Do this once');
+  });
+
   it('clears persisted side-chat retry metadata together with identities on logout', async () => {
     const { actionIntent, clearActionIntents } = await import('./action-intents');
     actionIntent('turn/start', { threadId: 'thread', input });

@@ -17,7 +17,7 @@ function createRouter() {
         config: {
           activePermissionProfile: { id: ':workspace-write' },
           model: 'gpt-6.1-sol',
-          model_reasoning_effort: 'high',
+          model_reasoning_effort: 'high', service_tier: 'priority',
           developer_instructions: 'private'
         }
       };
@@ -62,7 +62,7 @@ describe('thread permission and Desktop defaults route', () => {
     expect(response.body).toEqual({
       data: [{ id: ':workspace-write', allowed: true, description: 'project files' }],
       defaultProfile: ':workspace-write',
-      defaults: { model: 'gpt-6.1-sol', reasoningEffort: 'high' }
+      defaults: { model: 'gpt-6.1-sol', reasoningEffort: 'high', serviceTier: 'priority' }
     });
     expect(JSON.stringify(response.body)).not.toContain('developer_instructions');
   });

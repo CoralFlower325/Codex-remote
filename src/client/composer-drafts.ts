@@ -6,9 +6,17 @@ export interface ComposerInput {
   skills: SkillInfo[];
 }
 
-export interface ComposerDraft extends ComposerInput { sending: boolean; recoveryNotice?: string | undefined }
+export interface ComposerDraft extends ComposerInput { sending: boolean; problem?: string | undefined; recoveryNotice?: string | undefined }
 
 type DraftStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+const clearedKey = 'composer-context:cleared';
+let sessionGeneration = 0;
+function clearedContexts(storage?: DraftStorage): Set<string> {
+  try {
+    const keys: unknown = JSON.parse(storage?.getItem(clearedKey) ?? '[]');
+    return new Set(Array.isArray(keys) ? keys.filter(key => typeof key === 'string').slice(-200) : []);
+  } catch { return new Set(); }
+}
 const contextKey = 'composer-context:v1';
 const maxContextBytes = 4 * 1024 * 1024;
 const omissionKey = 'composer-context:omitted';
@@ -43,7 +51,7 @@ function safeContext(input: ComposerInput) {
           url: attachment.url, uploadId: attachment.uploadId,
           ...(attachment.size != null ? { size: attachment.size } : {}) };
       }
-    } else if (storedUrl(attachment.url)) {
+    } else if (!attachment.status && storedUrl(attachment.url)) {
       saved = { id: attachment.id, name: attachment.name, url: attachment.url, kind: 'image' };
     }
     const bytes = saved ? JSON.stringify(saved).length * 2 : 0;
@@ -51,10 +59,10 @@ function safeContext(input: ComposerInput) {
     else {
       const name = attachment.name.slice(0, 160);
       omitted.push(name);
-      // Uploading and failed documents already have inline status. They are
+      // Pending and failed files already have inline status. They are
       // intentionally excluded from browser storage until ready, but this is
       // not a recoverable omission the user needs to act on immediately.
-      if (!(attachment.kind === 'document' && attachment.status)) liveOmitted.push(name);
+      if (!attachment.status) liveOmitted.push(name);
     }
   }
   const skills = input.skills.slice(0, 40).filter(skill => {
@@ -113,11 +121,24 @@ function readContexts(storage?: DraftStorage): { contexts: Record<string, Stored
   } catch { return { contexts, incomplete: true }; }
 }
 
-export function clearComposerDraftContext(storage: DraftStorage = sessionStorage): void {
-  try { storage.removeItem(contextKey); storage.removeItem(omissionKey); } catch { /* Browser storage can be disabled. */ }
+export function clearComposerDraftContext(storage?: DraftStorage): void {
+  sessionGeneration++;
+  try {
+    storage ??= sessionStorage;
+    const { contexts, incomplete } = readContexts(storage);
+    const cleared = clearedContexts(storage);
+    for (const [key, context] of Object.entries(contexts)) {
+      if (context.attachments.length || context.skills.length || context.omitted.length) cleared.add(key);
+    }
+    storage.removeItem(contextKey);
+    if (cleared.size) storage.setItem(clearedKey, JSON.stringify([...cleared].slice(-200)));
+    if (incomplete) storage.setItem(omissionKey, '1');
+  } catch { /* Browser storage can be disabled. */ }
 }
 
 export function createComposerDrafts(storage?: DraftStorage) {
+  const generation = sessionGeneration;
+  const cleared = clearedContexts(storage);
   const drafts = new Map<string, ComposerDraft>();
   const listeners = new Map<string, Set<() => void>>();
   const { contexts, incomplete } = readContexts(storage);
@@ -130,7 +151,9 @@ export function createComposerDrafts(storage?: DraftStorage) {
         let omitted = false;
         try { omitted = Boolean(!restored && (incomplete || storage?.getItem(omissionKey))); } catch { /* Optional storage. */ }
         drafts.set(key, { text, attachments: restored?.attachments ?? [], skills: restored?.skills ?? [],
-          ...initial, sending: false, ...(restored?.omitted.length ? {
+          ...initial, sending: false, ...(cleared.has(key) ? {
+            recoveryNotice: '退出登录时已清除附件和技能。发送前请核对文字并重新添加。'
+          } : restored?.omitted.length ? {
             recoveryNotice: `以下附件或技能未能恢复，请重新添加：${restored.omitted.join('、')}`
           } : omitted ? { recoveryNotice: recoveryMessage } : {}) });
       }
@@ -142,6 +165,8 @@ export function createComposerDrafts(storage?: DraftStorage) {
           return () => { listeners.get(key)?.delete(listener); };
         },
         update(change: (current: ComposerDraft) => ComposerDraft) {
+          // Do not let a late upload or file read repopulate storage after logout.
+          if (storage && generation !== sessionGeneration) return;
           const previous = drafts.get(key)!;
           let next = change(previous);
           if (storage && (next.attachments !== previous.attachments || next.skills !== previous.skills)) {
@@ -174,6 +199,9 @@ export function createComposerDrafts(storage?: DraftStorage) {
               next = { ...next, recoveryNotice: '浏览器无法保存附件草稿，刷新后需要重新添加附件和技能。' };
             }
           }
+          if (!next.recoveryNotice && cleared.delete(key)) {
+            try { storage?.setItem(clearedKey, JSON.stringify([...cleared])); } catch { /* Optional storage. */ }
+          }
           drafts.set(key, next);
           if (next.text !== previous.text) {
             try {
@@ -189,7 +217,7 @@ export function createComposerDrafts(storage?: DraftStorage) {
 }
 
 export function submittedComposerDraft(current: ComposerDraft, submitted: ComposerInput): ComposerDraft {
-  return { ...current,
+  return { ...current, problem: undefined, recoveryNotice: undefined,
     text: current.text === submitted.text ? '' : current.text,
     attachments: current.attachments.filter(entry => !submitted.attachments.includes(entry)),
     skills: current.skills.filter(entry => !submitted.skills.includes(entry))
@@ -210,6 +238,9 @@ export async function sendTransferredComposerDraft(drafts: ReturnType<typeof cre
     await send();
     target.update(current => ({ ...submittedComposerDraft(current, submitted),
       text: current.text === transferredText ? previous.text : current.text, sending: false }));
+  } catch (error) {
+    target.update(current => ({ ...current, problem: error instanceof Error ? error.message : String(error) }));
+    throw error;
   } finally {
     target.update(current => ({ ...current, sending: false }));
   }

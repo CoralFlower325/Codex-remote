@@ -7,6 +7,8 @@ import type { LayoutMode } from '../useResponsiveLayout';
 import type { DesktopModelDefaults } from '../new-thread-defaults';
 
 export interface HomeViewProps {
+  draftKey?: string;
+  destinationBlocked?: boolean;
   layout: LayoutMode;
   connection: Pick<ConnectionView, 'connected'>;
   directory: Pick<DirectoryView, 'models' | 'projects'>;
@@ -35,6 +37,7 @@ export interface HomeViewProps {
 }
 
 export function HomeView({
+  draftKey = 'home', destinationBlocked,
   layout,
   connection,
   directory,
@@ -71,8 +74,10 @@ export function HomeView({
       <div className="home-composer-dock">
         <Composer
           {...commandProps}
+          key={draftKey}
+          draftKey={draftKey}
           variant="home"
-          disabled={!connection.connected || cwdChanging}
+          disabled={!connection.connected || cwdChanging || Boolean(destinationBlocked)}
           layout={layout}
           model={model}
           effort={effort}

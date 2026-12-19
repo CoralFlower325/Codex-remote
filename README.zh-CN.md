@@ -24,7 +24,7 @@ Remote 连接 **Codex Desktop 自己的 App Server**，让浏览器与桌面共�
 
 | 继续工作 | 检查结果 | 掌握操作 |
 | --- | --- | --- |
-| 共享会话、项目、原生模型、推理强度与技能 | 折叠执行记录、统一或并排 diff、文件及网页预览 | 会话级权限、受支持的审批和原生提问表单 |
+| 共享会话、项目、原生模型、推理强度、速度与技能 | 折叠执行记录、统一或并排 diff、文件及网页预览 | 会话级权限、受支持的审批和原生提问表单 |
 | 主会话队列、引导、临时侧聊与子智能体查看 | 回合导航，以及汇集 PR、输出和来源的摘要面板 | 断线恢复不重放结果不确定的操作，按需开启 Web Push 和检查更新 |
 
 **新会话默认跟随 Desktop。** Remote 使用所选项目当前生效的模型和推理强度；
@@ -43,7 +43,7 @@ Remote 连接 **Codex Desktop 自己的 App Server**，让浏览器与桌面共�
   <img src="docs/images/review.png" alt="包含行号和统一 diff 的文件变更审阅" width="300">
 </p>
 
-手机附件和回合索引控件采用 24px，模型控件保持 36px。输入区始终只有一个主操作：运行中的任务在输入为空时显示停止，添加文字、文件或技能后切换为发送。运行中发送会立即显示在输入框上方的原生待发/引导条，可编辑、引导或关闭排队；会话历史入口紧靠发送按钮左侧。桌面附件和索引也采用紧凑尺寸。视口规则和设备验收边界见[布局指南](docs/guide.zh-CN.md#响应式布局)。
+手机附件和回合索引控件采用 24px，模型控件保持 36px。输入区始终只有一个主操作：运行中的任务在输入为空时显示停止，添加文字、文件或技能后切换为发送，此时仍可在输入框上方单独停止任务。运行中发送会立即显示在输入框上方的原生待发/引导条，可编辑、引导或关闭排队；会话历史入口紧靠发送按钮左侧。桌面附件和索引也采用紧凑尺寸。视口规则和设备验收边界见[布局指南](docs/guide.zh-CN.md#响应式布局)。
 
 </details>
 
@@ -53,7 +53,7 @@ Remote 连接 **Codex Desktop 自己的 App Server**，让浏览器与桌面共�
 
 | 组件 | 正式版本 | 用途 |
 | --- | --- | --- |
-| Remote | [Remote **0.3.6** 正式版](https://github.com/CoralFlower325/Codex-remote/releases/tag/v0.3.6) | Windows x64 和 macOS Apple Silicon 签名运行包，用于升级已安装的 Remote |
+| Remote | [Remote **0.3.7** 正式版](https://github.com/CoralFlower325/Codex-remote/releases/tag/v0.3.7) | Windows x64 和 macOS Apple Silicon 签名运行包，用于升级已安装的 Remote |
 | 本机管理器（可选） | [管理器 **0.3.4** 独立发布](https://github.com/CoralFlower325/Codex-remote/releases/tag/manager-v0.3.4) | Windows x64 安装程序、macOS Apple Silicon DMG 和 ZIP |
 
 管理器会分别检查主入口和备用入口。启用“自动修复受管服务和隧道”后，管理器驻留时会在连续失败后复检并按需修复当前安装。单次超时不触发重启。关闭 Remote 后不会自动拉起。

@@ -141,8 +141,12 @@ try {
       if (await page.locator('.app-shell').getAttribute('data-layout') === 'mobile')
         await page.getByRole('button', { name: '\u6253\u5f00\u4efb\u52a1\u5217\u8868', exact: true }).click();
       await page.locator('.thread-row[data-thread-id="dock"]').click();
+      await page.getByRole('button', { name: /^目标 1/ }).click();
       await page.getByText(goal.objective, { exact: true }).waitFor();
-      await page.locator('.queued-message').first().waitFor();
+      await page.getByRole('button', { name: /^审批 3/ }).click();
+      await page.locator('.queued-message').first().waitFor({ state: 'attached' });
+      await page.getByRole('button', { name: /^审批 3/ }).waitFor();
+      assert.equal(await page.locator('.approval-card:visible').count(), 1);
       assert.equal(await page.locator('.message-stream').getByText('Synthetic loaded history.', { exact: true }).count(), 0);
       holdHistory = false; heldHistory.splice(0).forEach(reply => reply());
       await page.locator('.message-stream').getByText('Synthetic loaded history.', { exact: true }).waitFor();
@@ -166,6 +170,7 @@ try {
       assert(layout.pending.bottom <= layout.composer.top + 1, JSON.stringify(layout));
       assert(layout.stream.bottom <= layout.pending.top + 1 && layout.stream.bottom > layout.stream.top, JSON.stringify(layout));
       assert.equal(layout.overflow, false);
+      await page.getByRole('button', { name: /^提问 2/ }).click();
       const questions = page.locator('.question-dock');
       assert.equal(await questions.locator('[aria-pressed="true"]').count(), 0);
       const submit = questions.getByRole('button', { name: '\u63d0\u4ea4\u56de\u7b54', exact: true });

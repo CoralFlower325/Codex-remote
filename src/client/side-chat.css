@@ -57,7 +57,7 @@
 .thread-row-container .thread-row { padding-right: 32px; }
 .thread-archive { position: absolute; top: 50%; right: 3px; width: 26px; height: 26px; transform: translateY(-50%); opacity: 0; }
 .thread-row-container:hover .thread-archive, .thread-row-container:focus-within .thread-archive { opacity: 1; }
-.reply-actions { display: flex; gap: 2px; margin-top: 12px; color: var(--muted); }
+.reply-actions { display: flex; gap: 2px; margin-top: 6px; color: var(--muted); }
 .reply-actions .icon-button { width: 28px; height: 28px; }
 .workspace-folder-dialog { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); border: 1px solid var(--line-strong); border-radius: 8px; padding: 0; background: var(--surface); color: var(--ink); font: inherit; }
 .workspace-folder-dialog::backdrop { background: rgb(0 0 0 / .18); }

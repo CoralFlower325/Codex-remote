@@ -16,6 +16,7 @@ import {
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { api } from './api';
+import { UnconfirmedActions } from './components/UnconfirmedActions';
 import { ComposerDrafts, createBrowserComposerDrafts } from './components/ComposerDrafts';
 import { Inspector } from './components/Inspector';
 import { WorkspacePanels } from './components/WorkspacePanels';
@@ -45,7 +46,12 @@ import { readProjectRoots, rememberProjectRoot, selectedProjectRoot, threadProje
 import { clearComposerDraftContext, sendTransferredComposerDraft, type ComposerInput } from './composer-drafts';
 import { clearActionIntents } from './action-intents';
 import { projectRemoteViews } from './remote-contracts';
+import {
+  hasHomeContent, homeDraftKey, homeProject, moveHomeDraft, readHomeDestination, rememberHomeDestination
+} from './home-drafts';
 import { HomeView } from './components/HomeView';
+import { fastTier, resolveSpeed, tierLabel, tierPatch, type ComposerSpeed, type SpeedChoice } from './service-tier';
+import { createThreadSession, type ThreadSession } from './thread-session';
 import { ThreadScreen } from './components/ThreadScreen';
 import { useResponsiveLayout } from './useResponsiveLayout';
 import {
@@ -60,7 +66,7 @@ import './styles/audit-followup.css';
 
 interface WorkspaceProps {
   authenticated: boolean;
-  onAuthExpired: () => void;
+  onAuthExpired: (notice?: string) => void;
   bootstrap: WorkspaceBootstrap | null;
   bootstrapRequest?: Promise<WorkspaceBootstrap | null> | undefined;
   startupError?: string | null;
@@ -78,21 +84,32 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
   const [search, setSearch] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const titleTrigger = useRef<HTMLButtonElement>(null);
+  const [inspectorTab, setInspectorTab] = useState('');
+  const [toolRequest, setToolRequest] = useState(0);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [inspectorView, setInspectorView] = useState<InspectorView>('changes');
   const [terminalOpen, setTerminalOpen] = useState(false);
-  const [selectedProjectId, setSelectedProjectId] = useState('');
+  const [destination, setDestination] = useState(readHomeDestination);
+  const [previousDraft, setPreviousDraft] = useState<{ key: string; name: string } | null>(null);
+  const selectedProjectId = destination.projectId;
+  const homeKey = homeDraftKey(destination);
   const [projectRoots, setProjectRoots] = useState(() => readProjectRoots());
   const [changingRoot, setChangingRoot] = useState(false);
   const [terminalRootRequest, setTerminalRootRequest] = useState<string | null>(null);
   const [newTaskModel, setNewTaskModel] = useState('');
   const [newTaskEffort, setNewTaskEffort] = useState('');
+  const [newSpeed, setNewSpeed] = useState<SpeedChoice>('follow');
+  const [speedSelection, setSpeedSelection] = useState<{ id: string; choice: SpeedChoice } | null>(null);
   const [newTaskPermissions, setNewTaskPermissions] = useState('');
   const [composerFocusRequest, setComposerFocusRequest] = useState(0);
   const [taskMenuOpen, setTaskMenuOpen] = useState(false);
   const [renameDraft, setRenameDraft] = useState<string | null>(null);
   const [newTaskMode, setNewTaskMode] = useState<'default' | 'plan'>('default');
-  const [pendingPlan, setPendingPlan] = useState<{ threadId: string; mode: 'default' | 'plan' } | null>(null);
+  const pendingPlans = useRef(new Map<string, {
+    turnId: string; mode: 'default' | 'plan'; model: string; effort: string; title: string;
+  }>());
+  const [planRevision, refreshPlans] = useState(0);
   const [commandDialog, setCommandDialog] = useState<CommandDialogState | null>(null);
   const [commandNotice, setCommandNotice] = useState<string | null>(null);
   const [archiveNotice, setArchiveNotice] = useState<{ threadId: string; archived: boolean; busy: boolean } | null>(null);
@@ -137,6 +154,7 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
   }
   const [previewRequest, setPreviewRequest] = useState<{ id: number; target: PreviewTarget } | null>(null);
   const navigate = useWorkspaceLocation({
+    mobile: layout === 'mobile', inspectorOpen, setInspectorOpen,
     authenticated, activeThreadId: remote.activeThreadId, showArchived: remote.showArchived,
     openThread: remote.openThread, closeThread: remote.closeThread, toggleArchived: remote.toggleArchived,
     onError: error => remote.setLastError(error instanceof Error ? error.message : String(error))
@@ -160,19 +178,47 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
   }, []);
 
   const activeThread = remote.activeThread;
+  const [sessions] = useState(() => new Map<string, ThreadSession>());
+  function sessionFor(id: string) {
+    if (!sessions.has(id)) sessions.set(id, createThreadSession());
+    return sessions.get(id)!;
+  }
   const desktopDefaults = remote.desktopModelDefaults ?? EMPTY_DESKTOP_MODEL_DEFAULTS;
   const inheritedModel = desktopDefaults.model ?? '';
   const inheritedEffort = desktopDefaults.reasoningEffort ?? '';
-  const effectiveModel = activeThread?.model || inheritedModel;
+  const effectiveModel = activeThread ? activeThread.model || inheritedModel : newTaskModel || inheritedModel;
   const activeModelInfo = findModelInfo(remote.models, effectiveModel, activeThread?.modelProvider) ?? undefined;
-  const activeEffort = activeThread ? activeThread.reasoningEffort ?? '' : inheritedEffort;
+  const activeEffort = activeThread ? activeThread.reasoningEffort ?? '' : newTaskEffort || inheritedEffort;
   const effectivePermissions = activeThread?.permissionProfile || newTaskPermissions || remote.defaultPermissionProfile || '';
   const currentProject = activeThread ? threadProject(activeThread, remote.projects)
     : remote.projects.find(project => project.id === selectedProjectId);
-  const permissionCwd = activeThread?.cwd || selectedProjectRoot(currentProject, projectRoots);
+  const verifiedProject = homeProject(destination, remote.projects);
+  const destinationBlocked = Boolean(selectedProjectId && (!verifiedProject || !remote.projectsReady));
+  const permissionCwd = activeThread?.cwd || (verifiedProject ? destination.cwd : undefined);
   const effectiveMode = activeThread ? activeThread.collaborationMode?.mode ?? 'default' : newTaskMode;
   const hasSavedThread = Boolean(activeThread) && !remote.isNewThread && !remote.showArchived && remote.threadReady;
+  const speed: ComposerSpeed = {
+    choice: !activeThread ? newSpeed : speedSelection?.id === activeThread.id ? speedSelection.choice
+      : activeThread.serviceTier == null ? activeThread.serviceTier === null ? 'standard' : 'follow'
+        : ['priority', 'fast'].includes(activeThread.serviceTier) ? 'fast' : 'follow',
+    confirmed: activeThread?.serviceTier,
+    desktop: remote.desktopModelDefaultsLoading ? undefined : desktopDefaults.serviceTier,
+    onChange: async choice => {
+      if (!activeThread) {
+        resolveSpeed(choice, activeModelInfo);
+        setNewSpeed(choice);
+        return;
+      }
+      const serviceTier = resolveSpeed(choice, activeModelInfo, { desktop: speed.desktop });
+      await remote.setThreadSettings(activeThread.id, tierPatch(serviceTier));
+      setSpeedSelection({ id: activeThread.id, choice });
+    }
+  };
+  function homeOverrides() {
+    return { ...newThreadOverrides(newTaskModel, newTaskEffort), ...tierPatch(resolveSpeed(newSpeed, activeModelInfo)) };
+  }
   const commandProps = {
+    speed,
     onCommand: runCommand,
     loadSkills: () => remote.listSkills(permissionCwd),
     skillScope: permissionCwd ?? '',
@@ -180,28 +226,38 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
     mode: effectiveMode
   };
 
+  const finishPlan = useCallback((id: string, turnId?: string) => {
+    const pending = pendingPlans.current.get(id);
+    if (!pending || (turnId !== undefined && pending.turnId !== turnId)) return;
+    // Take ownership before dispatch: a completion event and an idle snapshot can coincide.
+    pendingPlans.current.delete(id);
+    refreshPlans(value => value + 1);
+    const { mode, model, effort, title } = pending;
+    void remote.setThreadSettings(id, { collaborationMode: collaborationMode(mode, model, effort) })
+      .then(() => setCommandNotice(`${title}：${mode === 'plan' ? '已切换到计划模式' : '已退出计划模式'}`))
+      .catch(error => remote.setLastError(`${title}：${error instanceof Error ? error.message : String(error)}`));
+  }, [remote.setThreadSettings, remote.setLastError]);
   useEffect(() => {
-    if (!pendingPlan || remote.activeTurnId || !activeThread || activeThread.id !== pendingPlan.threadId) return;
-    if (effectiveMode === pendingPlan.mode) {
-      setPendingPlan(null);
-      return;
-    }
-    let cancelled = false;
-    const mode = pendingPlan.mode;
-    void remote.setThreadSettings(activeThread.id, {
-      collaborationMode: collaborationMode(mode, effectiveModel, activeEffort)
-    }).then(() => {
-      if (cancelled) return;
-      setPendingPlan(null);
-      setCommandNotice(mode === 'plan' ? '已切换到计划模式' : '已退出计划模式');
-    }).catch(error => {
-      if (!cancelled) remote.setLastError(error instanceof Error ? error.message : String(error));
+    const transport = remote.chatTransport;
+    return transport.subscribe((method, params) => {
+      const turn = params.turn as { id?: string } | undefined;
+      if (method === 'turn/completed' && turn?.id && typeof params.threadId === 'string') {
+        finishPlan(params.threadId, turn.id);
+      }
     });
-    return () => { cancelled = true; };
-  }, [
-    pendingPlan, remote.activeTurnId, remote.setThreadSettings, activeThread?.id,
-    effectiveMode, effectiveModel, activeEffort
-  ]);
+  }, [remote.chatTransport, finishPlan]);
+  useEffect(() => {
+    const transport = remote.chatTransport;
+    const watched = [...pendingPlans.current.keys()];
+    if (!watched.length) return;
+    transport.watch(watched, 'deferred-mode');
+    return () => transport.watch([], 'deferred-mode');
+  }, [planRevision, remote.chatTransport]);
+  useEffect(() => {
+    if (activeThread && remote.connected && remote.threadReady && !remote.activeTurnId &&
+        !remote.showArchived && !remote.viewingHistory) finishPlan(activeThread.id);
+  }, [planRevision, activeThread?.id, remote.connected, remote.threadReady, remote.activeTurnId,
+    remote.showArchived, remote.viewingHistory, finishPlan]);
 
   useEffect(() => {
     if (!commandNotice) return;
@@ -241,6 +297,12 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
 
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && taskMenuOpen && !event.defaultPrevented) {
+        event.preventDefault();
+        setTaskMenuOpen(false); setRenameDraft(null);
+        titleTrigger.current?.focus({ preventScroll: true });
+        return;
+      }
       if (event.defaultPrevented || event.target instanceof Element && event.target.closest('dialog[open]')) return;
       const editing = event.target instanceof Element &&
         event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), .terminal-screen');
@@ -264,21 +326,38 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
     };
     window.addEventListener('keydown', handleShortcut);
     return () => window.removeEventListener('keydown', handleShortcut);
-  }, [layout, remote.showArchived, remote.closeThread, remote.toggleArchived]);
+  }, [layout, taskMenuOpen, remote.showArchived, remote.closeThread, remote.toggleArchived]);
 
   const showError = useCallback((error: unknown) => {
     remote.setLastError(error instanceof Error ? error.message : String(error));
   }, [remote.setLastError]);
 
+  function selectDestination(projectId: string, root?: string) {
+    const project = remote.projects.find(entry => entry.id === projectId);
+    const next = { projectId, cwd: root ?? selectedProjectRoot(project, projectRoots) ?? '' };
+    if (homeDraftKey(next) === homeKey) return;
+    const source = composerDrafts.open(homeKey).get();
+    const name = remote.projects.find(entry => entry.id === selectedProjectId)?.name ?? (selectedProjectId ? '原项目' : '无项目');
+    setPreviousDraft(hasHomeContent(source) && !source.sending ? { key: homeKey, name } : null);
+    setDestination(next);
+    rememberHomeDestination(next);
+    setNewTaskPermissions('');
+    setNewTaskModel('');
+    setNewSpeed('follow');
+    setNewTaskEffort('');
+    setNewTaskMode('default');
+    setComposerFocusRequest(value => value + 1);
+  }
+
   function beginNewTask(projectId?: string) {
     navigate({ threadId: null, archived: false });
     remote.setLastError(null);
-    if (projectId !== undefined) setSelectedProjectId(projectId);
+    if (projectId !== undefined) selectDestination(projectId);
     setSidebarOpen(false);
     setNewTaskMode('default');
     setNewTaskModel('');
+    setNewSpeed('follow');
     setNewTaskEffort('');
-    setPendingPlan(null);
     setCommandDialog(null);
     setComposerFocusRequest((value) => value + 1);
   }
@@ -292,9 +371,10 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
   }
 
   async function changeModel(model: string) {
-    const info = findModelInfo(remote.models, model);
+    const info = findModelInfo(remote.models, model || inheritedModel, activeThread?.modelProvider);
     if (!activeThread) {
       const selection = newThreadSelection(newTaskModel, newTaskEffort, model, newTaskEffort, desktopDefaults);
+      if (newSpeed === 'fast' && !fastTier(info)) setNewSpeed('follow');
       setNewTaskModel(selection.model);
       setNewTaskEffort(selection.effort);
       if (newTaskEffort && !reasoningOptionsForModel(info).some(option => option.value === newTaskEffort)) {
@@ -305,10 +385,12 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
     const effort = activeThread.reasoningEffort &&
       reasoningOptionsForModel(info).some(option => option.value === activeThread.reasoningEffort)
       ? activeThread.reasoningEffort : null;
+    const resetSpeed = !fastTier(info) && (speed.choice === 'fast' || ['priority', 'fast'].includes(activeThread.serviceTier ?? ''));
     await remote.setThreadSettings(activeThread.id, {
-      model, effort,
+      model, effort, ...(resetSpeed ? { serviceTier: null } : {}),
       ...(activeThread.collaborationMode ? { collaborationMode: collaborationMode(effectiveMode, model, effort) } : {})
     });
+    if (resetSpeed) setSpeedSelection({ id: activeThread.id, choice: 'standard' });
   }
 
   async function changeEffort(effort: string) {
@@ -341,6 +423,7 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
       if (activeThread) await remote.setThreadSettings(activeThread.id, { cwd });
       const next = rememberProjectRoot(undefined, projectRoots, currentProject, cwd);
       setProjectRoots(next);
+      if (!activeThread) selectDestination(currentProject.id, cwd);
     } catch (error) {
       setTerminalRootRequest(current => current === cwd ? null : current);
       showError(error);
@@ -361,7 +444,9 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
       if (!available.data.some((entry) => entry.mode === mode)) throw new Error('当前 Codex 没有提供该协作模式。');
       if (!effectiveModel) throw new Error('请先选择可用模型。');
       if (activeThread && remote.activeTurnId) {
-        setPendingPlan({ threadId: activeThread.id, mode });
+        pendingPlans.current.set(activeThread.id, { turnId: remote.activeTurnId, mode, model: effectiveModel,
+          effort: activeEffort, title: displayThreadTitle(activeThread) });
+        refreshPlans(value => value + 1);
         setCommandNotice(mode === 'plan' ? '当前任务结束后切换到计划模式' : '当前任务结束后退出计划模式');
       } else if (activeThread) await remote.setThreadSettings(activeThread.id, {
         collaborationMode: collaborationMode(mode, effectiveModel, activeEffort)
@@ -373,12 +458,11 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
       if (activeThread) {
         await remote.setGoal(activeThread.id, { objective, status: 'active' });
       } else {
-        const project = remote.projects.find((entry) => entry.id === selectedProjectId);
-        const cwd = selectedProjectRoot(project, projectRoots);
+        const { project, cwd } = checkedDestination();
         const thread = await remote.createThread({
           ...(cwd ? { cwd } : {}),
           ...(project?.id ? { projectId: project.id } : {}),
-          ...newThreadOverrides(newTaskModel, newTaskEffort),
+          ...homeOverrides(),
           ...(newTaskMode === 'plan'
             ? { collaborationMode: collaborationMode('plan', effectiveModel, activeEffort || null) } : {}),
           ...(effectivePermissions ? { permissions: effectivePermissions } : {})
@@ -398,10 +482,15 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
     else if (command === 'status' || command === 'mcp') setCommandDialog({ type: command });
   }
 
+  function checkedDestination() {
+    if (destinationBlocked) throw new Error('原项目或目录尚未确认，请重新选择项目。');
+    return { project: verifiedProject, cwd: verifiedProject ? destination.cwd : undefined };
+  }
+
   async function submitHome(text: string, attachments: ComposerAttachment[], skills: SkillInfo[], submitted?: ComposerInput) {
-    const project = remote.projects.find((entry) => entry.id === selectedProjectId);
-    const cwd = selectedProjectRoot(project, projectRoots);
-    const overrides = newThreadOverrides(newTaskModel, newTaskEffort);
+    const { project, cwd } = checkedDestination();
+    setPreviousDraft(null);
+    const overrides = homeOverrides();
     const thread = await remote.createThread({
       ...(cwd ? { cwd } : {}),
       ...(project?.id ? { projectId: project.id } : {}),
@@ -410,7 +499,9 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
         ? { collaborationMode: collaborationMode('plan', effectiveModel, activeEffort || null) } : {}),
       ...(effectivePermissions ? { permissions: effectivePermissions } : {})
     });
-    await sendTransferredComposerDraft(composerDrafts, 'home', thread.id, submitted ?? { text, attachments, skills },
+    setSpeedSelection({ id: thread.id, choice: newSpeed });
+    setNewSpeed('follow');
+    await sendTransferredComposerDraft(composerDrafts, homeKey, thread.id, submitted ?? { text, attachments, skills },
       async () => {
         await remote.sendTurn(thread.id, text, {
           ...overrides,
@@ -438,16 +529,19 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
     setInspectorOpen(true);
   }
 
+  const loggingOut = useRef(false);
   async function logout() {
+    if (loggingOut.current) return;
+    loggingOut.current = true;
+    const unlinked = await unlinkDeviceNotifications().then(() => true, () => false);
     try {
-      await unlinkDeviceNotifications();
       await api('/api/auth/logout', { method: 'POST', timeoutMs: 8000 });
       clearComposerDraftContext();
       clearActionIntents();
-      onAuthExpired();
+      onAuthExpired(unlinked ? '已退出登录。' : '已退出登录。未能确认通知解绑，请在浏览器设置中检查此网站的通知权限。');
     } catch (error) {
-      showError(error);
-    }
+      showError(`退出登录未确认：${error instanceof Error ? error.message : String(error)}${unlinked ? '' : '；通知解绑也未确认。'}`);
+    } finally { loggingOut.current = false; }
   }
 
   const title = activeThread ? displayThreadTitle(activeThread) : '新任务';
@@ -496,7 +590,7 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
             {activeThread && (
               <button
                 type="button"
-                className="workspace-title"
+                className="workspace-title" ref={titleTrigger} aria-expanded={taskMenuOpen}
                 onClick={() => { setTaskMenuOpen((value) => !value); setRenameDraft(null); }}
                 aria-label={`任务操作：${title}`}
                 title={activeThread.cwd}
@@ -519,6 +613,7 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
                   <>
                     <button type="button" className="task-menu-dismiss" aria-label="关闭任务菜单" onClick={() => setTaskMenuOpen(false)} />
                     <div className="task-menu">
+                      <div className="task-identity"><strong>{title}</strong><span>{activeThread.cwd}</span></div>
                       {renameDraft !== null ? (
                         <form onSubmit={(event) => {
                           event.preventDefault();
@@ -547,12 +642,12 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
             {layout === 'desktop' && <button type="button" className="icon-button" aria-label={sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'}
               title="切换侧边栏" aria-pressed={!sidebarCollapsed}
               onClick={() => setSidebarCollapsed((value) => !value)}><PanelLeft size={16} /></button>}
-            <button type="button" className="icon-button" aria-label="终端" title="终端"
+            {layout === 'desktop' && <><button type="button" className="icon-button" aria-label="终端" title="终端"
               aria-pressed={terminalOpen} onClick={() => setTerminalOpen((value) => !value)}><PanelBottom size={16} /></button>
-            <button type="button" className="icon-button" aria-label="任务检查器" title="任务检查器"
-              aria-pressed={inspectorOpen && inspectorView === 'files'} onClick={() => {
-                setInspectorView('files'); setInspectorOpen((value) => inspectorView === 'files' ? !value : true);
-              }}><Info size={16} /></button>
+            <button type="button" className="icon-button" aria-label="工作目录" title="工作目录"
+              aria-pressed={inspectorOpen && inspectorTab === 'files'} onClick={() => {
+                setInspectorView('files'); setToolRequest(n => n + 1); setInspectorOpen(value => inspectorTab === 'files' ? !value : true);
+              }}><Info size={16} /></button></>}
             {activeThread && <button type="button" className="icon-button" aria-label="切换摘要面板固定状态"
               title="切换摘要面板固定状态" aria-pressed={summaryOpen} aria-haspopup={!summaryInline ? 'dialog' : undefined}
               onClick={event => {
@@ -566,15 +661,15 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
               }}><SlidersHorizontal size={16} /></button>}
             <button
               type="button"
-              className={`icon-button${inspectorOpen ? ' is-active' : ''}`}
+              className={`icon-button${inspectorOpen && inspectorTab !== 'files' ? ' is-active' : ''}`}
               onClick={() => {
-                const next = toggleInspectorLauncher(inspectorOpen, inspectorView);
+                const next = toggleInspectorLauncher(inspectorOpen && inspectorTab === 'launcher', inspectorView);
+                setToolRequest(n => n + 1);
                 setInspectorView(next.view);
                 setInspectorOpen(next.open);
               }}
-              aria-label="打开任务检查器"
-              title="打开任务检查器"
-              aria-pressed={inspectorOpen}
+              aria-label="打开工具" title="打开工具"
+              aria-pressed={inspectorOpen && inspectorTab !== 'files'}
             >
               <PanelRight size={16} aria-hidden="true" />
             </button>
@@ -593,11 +688,16 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
           </div>
         )}
         {remote.connected && remote.bridgeStatus.status !== 'ready' && <div className="connection-banner" role="status">
-          <span>{remote.bridgeStatus.message || 'Desktop 调试连接尚未就绪，请在主机检查 Codex 是否运行以及调试端口设置。'}</span>
+          <span>主机未连接</span>
+          <details><summary>详情</summary><div>{remote.bridgeStatus.message || 'Desktop 调试连接尚未就绪，请在主机检查 Codex 是否运行以及调试端口设置。'}
           <a href="https://github.com/CoralFlower325/Codex-remote/blob/main/docs/guide.zh-CN.md"
-            target="_blank" rel="noreferrer">查看主机连接步骤</a>
-          <button type="button" onClick={remote.reconnect}>重新检查连接</button>
+            target="_blank" rel="noreferrer">查看主机连接步骤</a></div></details>
+          <button type="button" onClick={remote.reconnect}>重新检查</button>
         </div>}
+        {authenticated && <UnconfirmedActions title={id => {
+          const thread = remote.threads.find(item => item.id === id);
+          return thread ? displayThreadTitle(thread) : sideChats.chats.find(chat => chat.threadId === id)?.title;
+        }} />}
         {(remote.errors?.length || remote.lastError) && !startupError && !remote.connectionError && (
           <div className="workspace-errors" role="region" aria-label="操作错误">
           {(remote.errors?.length ? remote.errors : [{ id: 'current', message: remote.lastError! }]).map(error =>
@@ -605,11 +705,6 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
             <CircleAlert size={16} aria-hidden="true" />
             <span>{error.message}{/版本|更新/.test(error.message) && <a className="update-recovery-link"
               href="/update.html" target="_blank" rel="noreferrer">打开更新恢复页</a>}</span>
-            {/结果.*(?:确认|不明)|可能已经执行|阻止自动重发/.test(error.message) && <button type="button" onClick={() => {
-              if (!window.confirm('请先在 Desktop 核对会话、队列及操作记录。确认没有执行的操作，才可再次提交；已执行的操作再次提交会产生重复。是否已完成核对？')) return;
-              clearActionIntents();
-              remote.dismissError(error.id);
-            }}>已核对记录，允许重新提交</button>}
             <button type="button" onClick={() => remote.dismissError ? remote.dismissError(error.id) : remote.setLastError(null)}
               aria-label="关闭错误提示">
               <X size={15} aria-hidden="true" />
@@ -627,8 +722,21 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
             disabled={archiveNotice.busy} onClick={() => setArchiveNotice(null)}><X size={14} /></button>
         </div>}
 
+        {!activeThread && destinationBlocked && <div className="command-notice" role="status">
+          {remote.projectsReady ? '原项目或目录已不可用，请重新选择项目。' : '正在核对原项目和目录…'}
+          <button type="button" onClick={() => selectDestination('')}>改为无项目</button>
+        </div>}
+        {!activeThread && previousDraft && <div className="command-notice home-draft-choice" role="status">
+          <span>草稿仍在「{previousDraft.name}」</span>
+          <button type="button" disabled={destinationBlocked} onClick={() => {
+            try { moveHomeDraft(composerDrafts, previousDraft.key, homeKey); setPreviousDraft(null); }
+            catch (error) { showError(error); }
+          }}>带到此项目</button>
+          <button type="button" onClick={() => setPreviousDraft(null)}>留在原项目</button>
+        </div>}
         {activeThread ? (
           <ThreadScreen
+            session={sessionFor(activeThread.id)}
             key={activeThread.id}
             connection={views.connection}
             directory={views.directory}
@@ -653,6 +761,8 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
           />
         ) : (
           <HomeView
+            draftKey={homeKey}
+            destinationBlocked={destinationBlocked}
             layout={layout}
             connection={views.connection}
             directory={views.directory}
@@ -674,11 +784,7 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
             cwdChanging={changingRoot}
             onPermissionsChange={changePermissions}
             focusRequest={composerFocusRequest}
-            onProjectChange={(projectId) => {
-              setSelectedProjectId(projectId);
-              setNewTaskPermissions('');
-              setComposerFocusRequest((value) => value + 1);
-            }}
+            onProjectChange={selectDestination}
             onModelChange={changeModel}
             onEffortChange={changeEffort}
             onSubmit={submitHome}
@@ -704,7 +810,8 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
 
       <Inspector
         open={inspectorOpen}
-        view={inspectorView}
+        view={inspectorView} toolRequest={toolRequest} onTabChange={setInspectorTab}
+        onTerminal={() => { setInspectorOpen(false); setTerminalOpen(value => !value); }}
         layout={layout}
         thread={activeThread}
         items={remote.items}
@@ -727,6 +834,7 @@ export function Workspace({ authenticated, onAuthExpired, bootstrap, bootstrapRe
           { label: '聊天', value: activeThread ? displayThreadTitle(activeThread) : '新聊天' },
           { label: '模型', value: modelDisplayName(remote.models, effectiveModel) },
           { label: '推理强度', value: reasoningLabel(activeModelInfo, activeEffort) },
+          { label: '桌面速度', value: tierLabel(activeThread?.serviceTier) },
           { label: '模式', value: effectiveMode === 'plan' ? '计划' : '默认' },
           { label: '权限', value: permissionLabel(effectivePermissions) },
           { label: '工作目录', value: permissionCwd ?? '' },

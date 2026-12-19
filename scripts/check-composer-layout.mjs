@@ -191,6 +191,7 @@ try {
       await homeModel.click();
       const modelMenu = page.locator('.composer-popover');
       await modelMenu.waitFor();
+      await modelMenu.getByRole('menuitem', { name: /^推理强度/ }).click();
       await modelMenu.getByRole('menuitemradio', { name: /跟随桌面/ }).click();
       await modelMenu.waitFor({ state: 'detached' });
       await homeComposer.locator('.composer-send').click();
@@ -199,7 +200,7 @@ try {
       const turnAction = actions.slice(homeBefore).find(action => action.method === 'turn/start');
       assert(createAction && turnAction);
       for (const action of [createAction, turnAction]) {
-        for (const field of ['model', 'effort', 'config']) {
+        for (const field of ['model', 'effort', 'serviceTier', 'config']) {
           assert.equal(Object.hasOwn(action.params, field), false,
             `${action.method} unexpectedly sent ${field}: ${JSON.stringify(action.params)}`);
         }
@@ -259,6 +260,7 @@ try {
       await homeModel.click();
       const modelMenu = page.locator('.composer-popover');
       await modelMenu.waitFor();
+      await modelMenu.getByRole('menuitem', { name: /^推理强度/ }).click();
       await modelMenu.getByRole('menuitemradio', { name: /跟随桌面/ }).click();
       await modelMenu.waitFor({ state: 'detached' });
       await page.screenshot({ path: `${directory}/${size.name}-home-follow-desktop.png` });
@@ -269,7 +271,7 @@ try {
       const turnAction = actions.slice(homeBefore).find(action => action.method === 'turn/start');
       assert(createAction && turnAction);
       for (const action of [createAction, turnAction]) {
-        for (const field of ['model', 'effort', 'config', 'permissions']) {
+        for (const field of ['model', 'effort', 'serviceTier', 'config', 'permissions']) {
           assert.equal(Object.hasOwn(action.params, field), false,
             `${action.method} unexpectedly sent ${field}: ${JSON.stringify(action.params)}`);
         }
@@ -664,8 +666,8 @@ try {
     assert.deepEqual(actions.at(-1).params, { threadId: 'a', turnId: 'stop-with-draft' });
     // A temporary side chat steers directly while active. Stopping must retain
     // its own draft and never enqueue, start or steer that draft.
-    await page.getByRole('button', { name: '\u6253\u5f00\u4efb\u52a1\u68c0\u67e5\u5668', exact: true }).click();
-    await page.locator('.inspector-launcher button').first().click();
+    await page.getByRole('button', { name: '\u6253\u5f00\u5de5\u5177', exact: true }).click();
+    await page.locator('.inspector-launcher').getByRole('button', { name: '侧边聊天', exact: true }).click();
     const sideComposer = page.locator('.side-chat-view .composer');
     await sideComposer.locator('textarea').fill('Synthetic side start');
     await sideComposer.locator('.composer-send').click();

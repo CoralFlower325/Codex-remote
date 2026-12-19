@@ -127,6 +127,11 @@ describe('composer drafts', () => {
     expect(drafts.open('legacy').get().recoveryNotice).toBeUndefined();
     drafts.open('a').update(d => ({ ...d, text: 'text', attachments: [image], skills: [skill] }));
     clearComposerDraftContext(storage);
+    drafts.open('a').update(d => ({ ...d, attachments: [image] }));
+    expect(storage.getItem('composer-context:cleared')).not.toContain(image.name);
+    const next = createComposerDrafts(storage);
+    expect(next.open('a').get().recoveryNotice).toContain('退出登录');
+    expect(next.open('legacy').get().recoveryNotice).toBeUndefined();
     expect(storage.getItem('composer-context:v1')).toBeNull();
     expect(createComposerDrafts(storage).open('a').get()).toMatchObject({ text: 'text', attachments: [], skills: [] });
   });

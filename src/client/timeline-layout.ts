@@ -250,11 +250,11 @@ function entryText(entry: TimelineEntry): string {
 
 function estimateUserSectionHeight(section: TimelineSection): number {
   const item = section.entries[0]?.type === 'message' ? section.entries[0].item : undefined;
-  if (!item || item.type !== 'userMessage') return 121;
+  if (!item || item.type !== 'userMessage') return 77;
   const text = userMessageDisplayText(item.content ?? []);
   const images = (item.content ?? []).filter(part => part.type === 'image' || part.type === 'localImage').length;
   const documents = documentReferences(item.content ?? []).length;
-  return 98 + LINE_PX * Math.max(1, textLines(text)) + images * 84 + documents * 30;
+  return 54 + LINE_PX * Math.max(1, textLines(text)) + images * 84 + documents * 30;
 }
 
 function estimateTraceHeight(entries: TimelineEntry[]): number {
@@ -296,8 +296,8 @@ export interface RowEstimateContext {
  */
 export function estimateLayoutRowHeight(section: TimelineSection, context: RowEstimateContext): number {
   if (section.user) return estimateUserSectionHeight(section);
-  let height = 28; // .turn-response bottom margin, always part of the row
-  if (section.showTiming) height += 56; // divider line + clock line + its margin
+  let height = 8; // .turn-response bottom margin
+  if (section.showTiming) height += 29; // inline timing and the gap before the reply
   const finalIndex = finalAnswerIndex(section.entries);
   // ResponseSection's own split: a live turn renders every entry as
   // trace and no answer; a completed turn renders the entries before
@@ -312,10 +312,9 @@ export function estimateLayoutRowHeight(section: TimelineSection, context: RowEs
     height += Math.max(estimateTraceHeight(visibleTrace), context.expanded ? 48 : 0);
   }
   if (answerEntries.length > 0) {
-    if (section.showTiming) height += 16; // gap between divider and answer blocks
     height += estimateAnswerHeight(answerEntries.filter(entry =>
       entry.type !== 'event' || !isSubagentItem(entry.item)));
-    height += 40; // reply actions
+    height += 34; // reply actions, before touch sizing is measured
   }
   const subagents = section.entries.filter(entry => entry.type === 'event' && isSubagentItem(entry.item)).length;
   if (context.completed && subagents > 0) height += subagents * 38;

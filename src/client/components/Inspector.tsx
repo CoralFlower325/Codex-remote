@@ -31,6 +31,9 @@ const FilePreview = lazy(() => import('./FilePreview'));
 
 interface InspectorProps {
   open: boolean;
+  toolRequest?: number;
+  onTerminal?: () => void;
+  onTabChange?: (tab: string) => void;
   thread: Thread | null;
   items: ThreadItem[];
   onClose: () => void;
@@ -49,15 +52,25 @@ interface InspectorProps {
   sideChats: SideChatsController;
 }
 
-export function Inspector({ open, thread, items, onClose, layout, view, connection, directory, attention, actions,
+export function Inspector({ open, toolRequest, onTerminal, onTabChange, thread, items, onClose, layout, view, connection, directory, attention, actions,
   sideChatRequest, previewRequest, cwd,
   subagentChats, subagentRequest, sideChats }: InspectorProps) {
   const [tab, setTab] = useState<string>(view);
   const [openedTools, setOpenedTools] = useState<string[]>(view === 'launcher' ? [] : [view]);
   const [expanded, setExpanded] = useState(false);
   const [previews, setPreviews] = useState<Array<{ id: string; target: PreviewTarget; request: number }>>([]);
+  const [stopRequest, setStopRequest] = useState<{ id: string; title: string; turnId: string } | null>(null);
+  const stopDialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (!open) setStopRequest(null);
+    else if (stopRequest) stopDialog.current?.showModal();
+  }, [stopRequest, open]);
+  async function closeChat(id: string, turnId?: string) {
+    if (await sideChats.close(id, turnId)) setTab(current => current === id ? 'launcher' : current);
+  }
   const inspectorRef = useRef<HTMLElement>(null);
-  useEffect(() => { setTab(view); }, [view]);
+  useEffect(() => { setTab(view); }, [view, toolRequest]);
+  useEffect(() => { onTabChange?.(tab); }, [tab, onTabChange]);
   useEffect(() => {
     if (!['changes', 'activity', 'files', 'agents'].includes(tab)) return;
     setOpenedTools(current => current.includes(tab) ? current : [...current, tab]);
@@ -106,7 +119,7 @@ export function Inspector({ open, thread, items, onClose, layout, view, connecti
     ...(tab === 'launcher' ? [{ id: 'launcher', label: '新标签页' }] : []),
     ...(tab === 'changes' || openedTools.includes('changes') || changedPaths.length ? [{ id: 'changes', label: `审阅 ${changedPaths.length}` }] : []),
     ...(tab === 'activity' || openedTools.includes('activity') ? [{ id: 'activity' as const, label: '命令记录' }] : []),
-    ...(tab === 'files' || openedTools.includes('files') ? [{ id: 'files' as const, label: '文件' }] : []),
+    ...(tab === 'files' || openedTools.includes('files') ? [{ id: 'files' as const, label: '工作目录' }] : []),
     ...(tab === 'agents' || openedTools.includes('agents') || subagentChats.directory.length || items.some(item =>
       item.type === 'subAgentActivity' || item.type === 'collabAgentToolCall' && item.receiverThreadIds.length > 0)
       ? [{ id: 'agents', label: '子智能体' }] : []),
@@ -129,6 +142,18 @@ export function Inspector({ open, thread, items, onClose, layout, view, connecti
             event.preventDefault(); controls[0]?.focus();
           }
         }}>
+        {stopRequest && open && <dialog className="side-stop-dialog" ref={stopDialog}
+          aria-label="关闭运行中的侧边聊天" onClose={() => setStopRequest(null)} onKeyDown={event => event.stopPropagation()}>
+          <strong>「{stopRequest.title}」仍在运行</strong>
+          <p>收起后可继续查看。停止并关闭会中断任务并丢弃这条临时聊天。</p>
+          <div>
+            <button type="button" onClick={() => setStopRequest(null)}>取消</button>
+            <button type="button" onClick={() => { setStopRequest(null); onClose(); }}>收起继续运行</button>
+            <button type="button" onClick={() => {
+              setStopRequest(null); void closeChat(stopRequest.id, stopRequest.turnId);
+            }}>停止并关闭</button>
+          </div>
+        </dialog>}
         <header className="inspector-head">
           <div className="inspector-tabs" role="tablist" aria-label="检查器视图">
             {tabs.map(({ id, label }) => (
@@ -146,8 +171,10 @@ export function Inspector({ open, thread, items, onClose, layout, view, connecti
               {sideChats.chats.some(chat => chat.id === id) && <button type="button" className="inspector-tab-close"
                 aria-label={`关闭${label}`} title={`关闭${label}`}
                 disabled={sideChats.chats.find(chat => chat.id === id)?.closing} onClick={async () => {
-                  const closed = await sideChats.close(id);
-                  if (closed && tab === id) setTab('launcher');
+                  const chat = sideChats.chats.find(chat => chat.id === id);
+                  if (chat?.activeTurnId && !chat.desktop) {
+                    setStopRequest({ id, title: label, turnId: chat.activeTurnId });
+                  } else await closeChat(id);
                 }}><X size={12} /></button>}
               {previews.some(preview => preview.id === id) && <button type="button" className="inspector-tab-close"
                 aria-label={`关闭${label}`} title={`关闭${label}`} onClick={() => {
@@ -174,11 +201,12 @@ export function Inspector({ open, thread, items, onClose, layout, view, connecti
           subagentChats.chats.some(chat => `agent-${chat.id}` === tab)} className="inspector-body"
           id="inspector-content" role="tabpanel" aria-labelledby={`inspector-tab-${tab}`}>
           {tab === 'launcher' ? <div className="inspector-launcher">
+            {layout === 'mobile' && onTerminal && <button type="button" onClick={onTerminal}><TerminalSquare size={16} />终端</button>}
             <button type="button" onClick={() => addSideChat()}><MessageCirclePlus size={16} />侧边聊天</button>
             <button type="button" onClick={() => setTab('agents')}><Bot size={16} />子智能体</button>
             <button type="button" onClick={() => setTab('changes')}><FileCode2 size={16} />审阅</button>
             <button type="button" onClick={() => setTab('activity')}><TerminalSquare size={16} />命令记录</button>
-            <button type="button" onClick={() => setTab('files')}><Folder size={16} />文件</button>
+            <button type="button" onClick={() => setTab('files')}><Folder size={16} />工作目录</button>
           </div> : !thread ? <EmptyInspector text="选择一个任务" /> : tab === 'agents' ? (
             <>
               {subagentChats.directoryLoading && <div className="file-preview-loading" role="status" aria-label="正在加载子智能体">

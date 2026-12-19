@@ -157,6 +157,18 @@ describe('device website notifications', () => {
     expect(subscription.unsubscribe).toHaveBeenCalledOnce();
   });
 
+  it('bounds logout cleanup and ignores late worker readiness', async () => {
+    vi.useFakeTimers();
+    let ready!: (worker: unknown) => void;
+    navigation.serviceWorker.ready = new Promise(resolve => { ready = resolve; });
+    const cleanup = expect(unlinkDeviceNotifications()).rejects.toThrow('通知解绑超时');
+    await vi.advanceTimersByTimeAsync(2000);
+    await cleanup;
+    ready({ pushManager });
+    await Promise.resolve();
+    expect(pushManager.getSubscription).not.toHaveBeenCalled();
+  });
+
   it('bounds service-worker readiness rather than hanging settings indefinitely', async () => {
     vi.useFakeTimers();
     navigation.serviceWorker.ready = new Promise(() => {});

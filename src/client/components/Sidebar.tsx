@@ -1,6 +1,6 @@
 import {
   Archive, ArchiveRestore, Bell, CalendarClock, ChevronRight, CircleAlert, FolderOpen, FolderPlus,
-  LoaderCircle, LogOut, MessageSquare, MessageSquareText, Plus, RefreshCw, Search, Wrench, X
+  LoaderCircle, LogOut, MoreHorizontal, MessageSquare, MessageSquareText, Plus, RefreshCw, Search, Wrench, X
 } from 'lucide-react';
 import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { displayThreadTitle } from '../remote-state';
@@ -72,7 +72,14 @@ export function Sidebar({
   const sidebarRef = useRef<HTMLElement>(null);
   const projectDialogRef = useRef<HTMLDialogElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const deferredSearch = useDeferredValue(search);
+  const deferredValue = useDeferredValue(search);
+  const deferredSearch = search ? deferredValue : '';
+  const [searchExpansion, setSearchExpansion] = useState<Record<string, boolean>>({});
+  function closeSearch() {
+    onSearchChange('');
+    setSearchOpen(false);
+    setSearchExpansion({});
+  }
   const groups = useMemo(
     () => buildSidebarGroups(remote.threads, remote.projects, deferredSearch, 'all'),
     [remote.projects, remote.threads, deferredSearch]
@@ -118,7 +125,10 @@ export function Sidebar({
       onKeyDown={(event) => {
         if (event.defaultPrevented || event.target instanceof Element && event.target.closest('dialog[open]')) return;
         if (event.key === 'Escape') {
-          setAccountOpen(false); setSearchOpen(false);
+          if (searchOpen) {
+            event.preventDefault(); event.stopPropagation(); closeSearch(); return;
+          }
+          setAccountOpen(false);
           if (layout === 'mobile') onClose();
         }
         if (event.key === 'Tab' && layout === 'mobile' && open) {
@@ -134,17 +144,17 @@ export function Sidebar({
         <div className="sidebar-mode-row">
           <div className="sidebar-product"><strong>Codex</strong></div>
           <button type="button" className="icon-button sidebar-toolbar-button" aria-label="搜索任务"
-            title="搜索任务" aria-expanded={searchOpen} onClick={() => setSearchOpen(!searchOpen)}>
+            title="搜索任务" aria-expanded={searchOpen} onClick={() => searchOpen ? closeSearch() : setSearchOpen(true)}>
             <Search size={16} />
           </button>
         </div>
         {searchOpen && (
           <div className="sidebar-search-panel">
             <Search size={15} />
-            <input ref={searchRef} value={search} onChange={(event) => onSearchChange(event.target.value)}
+            <input ref={searchRef} value={search} onChange={event => { setSearchExpansion({}); onSearchChange(event.target.value); }}
               placeholder="搜索任务" aria-label="搜索任务" />
             <button type="button" className="icon-button icon-button--small" aria-label="关闭搜索"
-              onClick={() => { onSearchChange(''); setSearchOpen(false); }}><X size={14} /></button>
+              onClick={closeSearch}><X size={14} /></button>
           </div>
         )}
         <button type="button" className="sidebar-row new-chat-row" onClick={() => onNewTask()}>
@@ -164,21 +174,27 @@ export function Sidebar({
             <div className="sidebar-skeleton" aria-label="正在加载任务"><span /><span /><span /></div>
           )}
           {sections.map((section) => {
-            const expanded = Boolean(deferredSearch) || (expansion[section.id] ??
+            const pending = section.threads.reduce((sum, item) => sum + (remote.questionCounts?.[item.id] ?? 0)
+              + remote.serverRequests.filter(request => request.params.threadId === item.id).length, 0);
+            const expanded = search ? searchExpansion[section.id] ?? true : (expansion[section.id] ??
               (section.threads.some((thread) => thread.id === activeThreadId) || section.id === 'tasks'));
             return (
               <section className="project-group" key={section.id}>
                 <button type="button" className="sidebar-project-row" aria-expanded={expanded}
-                  onClick={() => setExpansion((current) => {
+                  onClick={() => search
+                    ? setSearchExpansion(current => ({ ...current, [section.id]: !expanded }))
+                    : setExpansion((current) => {
                     const next = { ...current, [section.id]: !expanded };
                     try { localStorage.setItem('sidebar-project-expansion', JSON.stringify(next)); } catch { /* Optional preference. */ }
                     return next;
                   })}>
                   {section.project ? <FolderOpen size={16} /> : <MessageSquare size={16} />}
-                  <span>{section.name}</span><ChevronRight size={11} className="sidebar-project-chevron" />
+                  <span>{section.name}</span>
+                  {!expanded && pending > 0 && <small className="project-pending" aria-label={`${pending} 项待处理`}>{pending}</small>}
+                  <ChevronRight size={11} className="sidebar-project-chevron" />
                 </button>
                 {expanded && section.threads.map((thread) => (
-                  <ThreadRow key={thread.id} thread={thread} active={thread.id === activeThreadId}
+                  <ThreadRow mobile={layout === 'mobile'} key={thread.id} thread={thread} active={thread.id === activeThreadId}
                     questionCount={(remote.questionCounts?.[thread.id] ?? 0) + remote.serverRequests.filter(request =>
                       request.params.threadId === thread.id && request.method === 'item/tool/requestUserInput').length}
                     needsAttention={remote.serverRequests.some((request) => request.params.threadId === thread.id &&
@@ -279,14 +295,23 @@ export function Sidebar({
   );
 }
 
-function ThreadRow({ thread, active, needsAttention, questionCount, onClick, onArchive, onError }: {
-  thread: Thread; active: boolean; needsAttention: boolean; questionCount: number; onClick: () => void;
+function ThreadRow({ mobile, thread, active, needsAttention, questionCount, onClick, onArchive, onError }: {
+  mobile: boolean; thread: Thread; active: boolean; needsAttention: boolean; questionCount: number; onClick: () => void;
   onArchive: () => Promise<void>; onError: (error: unknown) => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const updated = new Date(thread.updatedAt * 1000);
   const running = thread.status.type === 'active';
   return (
-    <div className="thread-row-container"><button type="button" className={`thread-row${active ? ' thread-row--active' : ''}`} onClick={onClick}
+    <div className="thread-row-container" onBlur={event => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setMenu(false);
+    }} onKeyDown={event => {
+      if (event.key === 'Escape' && menu) {
+        event.preventDefault(); event.stopPropagation(); setMenu(false); trigger.current?.focus();
+      }
+    }}><button type="button" className={`thread-row${active ? ' thread-row--active' : ''}`} onClick={onClick}
       aria-current={active ? 'page' : undefined} title={questionCount ? `${displayThreadTitle(thread)} · 等待回答 ${questionCount} 个问题` : displayThreadTitle(thread)} data-thread-id={thread.id}>
       <span className="thread-state" aria-hidden="true">
         {needsAttention ? <CircleAlert size={13} /> : questionCount ? <MessageSquareText size={13} /> : running ? <span className="thread-running-spinner"><LoaderCircle size={12} /></span> : null}
@@ -294,10 +319,17 @@ function ThreadRow({ thread, active, needsAttention, questionCount, onClick, onA
       {needsAttention && <span className="sr-only">等待审批：</span>}
       <span className="thread-row-title">{displayThreadTitle(thread)}</span>
       {questionCount > 0 && <span className="thread-question-badge" aria-label={`等待回答 ${questionCount} 个问题`}>待回答</span>}
+      {mobile && !questionCount && Number.isFinite(updated.getTime()) &&
+        <time className="thread-updated" dateTime={updated.toISOString()}>{updated.toDateString() === new Date().toDateString()
+          ? updated.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : `${updated.getMonth() + 1}/${updated.getDate()}`}</time>}
     </button>
-    <button type="button" className="thread-archive icon-button" aria-label={thread.archived ? '恢复聊天' : '归档聊天'}
+    {mobile && <button type="button" className="thread-archive icon-button" ref={trigger}
+      aria-label={`更多操作：${displayThreadTitle(thread)}`} aria-expanded={menu}
+      onClick={() => setMenu(!menu)}><MoreHorizontal size={16} /></button>}
+    {(!mobile || menu) && <button type="button" className={mobile ? 'thread-archive-action' : 'thread-archive icon-button'} aria-label={thread.archived ? '恢复聊天' : '归档聊天'}
       title={thread.archived ? '恢复聊天' : '归档聊天'} disabled={busy} onClick={() => {
-        setBusy(true); void onArchive().catch(onError).finally(() => setBusy(false));
-      }}>{busy ? <LoaderCircle size={14} className="spin" /> : thread.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />}</button></div>
+        setMenu(false); setBusy(true); void onArchive().catch(onError).finally(() => setBusy(false));
+      }}>{busy ? <LoaderCircle size={14} className="spin" /> : thread.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />}
+      {mobile && (thread.archived ? '恢复聊天' : '归档聊天')}</button>}</div>
   );
 }

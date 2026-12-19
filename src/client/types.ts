@@ -32,6 +32,7 @@ export interface Thread {
   model: string | null;
   modelProvider: string;
   reasoningEffort: string | null;
+  serviceTier?: string | null;
   createdAt: number;
   updatedAt: number;
   status: ThreadStatus;
@@ -100,6 +101,9 @@ export interface ComposerImageAttachment {
   name: string;
   url: string;
   kind?: 'image';
+  status?: 'reading' | 'failed';
+  file?: File;
+  error?: string;
 }
 
 export interface ComposerDocumentAttachment {
@@ -182,6 +186,8 @@ export interface ModelInfo {
   hidden: boolean;
   supportedReasoningEfforts?: Array<{ reasoningEffort: string; description?: string }>;
   defaultReasoningEffort?: string;
+  serviceTiers?: Array<{ id: string; name?: string; description?: string }>;
+  additionalSpeedTiers?: string[];
 }
 
 export interface ProjectInfo {
@@ -201,6 +207,7 @@ export interface WorkspaceBootstrap {
 }
 
 export interface ServerRequest {
+  stale?: boolean;
   requestId: string | number;
   method: string;
   params: Record<string, unknown>;
