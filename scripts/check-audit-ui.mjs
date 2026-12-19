@@ -220,8 +220,9 @@ try {
       // The browser may handle Ctrl+N; the app must never turn it into task navigation.
       assert((await page.url()).includes('thread=dock'));
       await page.screenshot({ path: `${output}/docks-${viewport.name}.png` });
+      // Use a fresh touch here: a mouse click after a swipe looks like the browser's ghost click.
       if (await page.locator('.app-shell').getAttribute('data-layout') === 'mobile')
-        await page.getByRole('button', { name: '\u6253\u5f00\u4efb\u52a1\u5217\u8868', exact: true }).click();
+        await page.getByRole('button', { name: '\u6253\u5f00\u4efb\u52a1\u5217\u8868', exact: true }).tap();
       await page.getByRole('button', { name: '\u81ea\u52a8\u4efb\u52a1', exact: true }).click();
       const dialog = page.getByRole('dialog', { name: '\u81ea\u52a8\u4efb\u52a1', exact: true });
       await dialog.getByRole('button', { name: '\u7f16\u8f91', exact: true }).click();
