@@ -209,7 +209,10 @@ try {
         });
         await backdrop.waitFor({ state: 'detached' });
         await page.locator('.sidebar--open .sidebar-project-row').first().tap();
-        await page.locator('.mobile-backdrop').tap();
+        // The drawer covers the center of the full-screen backdrop on narrow phones.
+        await page.locator('.mobile-backdrop').tap({
+          position: { x: viewport.width - 15, y: Math.floor(viewport.height / 2) },
+        });
         await page.locator('.mobile-backdrop').waitFor({ state: 'detached' });
         assert.equal(await page.locator('.composer textarea').inputValue(), 'Unsaved composer text');
       }
